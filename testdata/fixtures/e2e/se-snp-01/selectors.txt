@@ -1,0 +1,9 @@
+nvidia_gpu_snp:gpu:arch:blackwell
+nvidia_gpu_snp:gpu:count:1
+nvidia_gpu_snp:gpu:driver_rim:NV_GPU_CC_DRIVER_GB202_615.71.09
+nvidia_gpu_snp:gpu:endorser:vendor
+nvidia_gpu_snp:gpu:endorsers:vendor
+nvidia_gpu_snp:gpu:vbios:98.02.8d.00.01
+nvidia_gpu_snp:gpu:vbios_rim:NV_GPU_VBIOS_G153_0210_895_98028D0001
+nvidia_gpu_snp:snp:measurement:856813ce45ac9c6bfd4d496070a7099b4148c270d9d7c7721da8cc3deca4a094d4bc78d9fcc6a6782b88fde972fee55e
+nvidia_gpu_snp:snp:policy:0x30000

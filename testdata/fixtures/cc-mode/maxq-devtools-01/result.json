@@ -1,0 +1,10 @@
+{
+ "time": "2026-12-01T08:07:34.95499982Z",
+ "mode": "live",
+ "challenge": "41c5fd4623e7cfcfb4d2100c6acb3c19b50ebf219369463ed4fd15d17ee610ed",
+ "refused": true,
+ "error": "nodeattestor(nvidia_gpu_snp): attestation refused (ref 5ad18b07; the reason is in the SPIRE server log)",
+ "code": "PermissionDenied",
+ "duration": "85ms",
+ "collect_ms": 56
+}

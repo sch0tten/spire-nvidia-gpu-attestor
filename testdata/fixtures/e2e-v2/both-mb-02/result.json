@@ -1,0 +1,10 @@
+{
+ "time": "2026-12-01T07:35:42.532686935Z",
+ "mode": "live",
+ "challenge": "20cc9e5359440cab0f8c3a0d0337809ace801478777c60e478b4b0817198384a",
+ "spiffe_id": "spiffe://example.org/spire/agent/nvidia_gpu_snp/a6ab0def9402362e83b8628cbb55e2619cc5c9912d5293a0d68fc8ea4fe0eaf5",
+ "reattestable": true,
+ "refused": false,
+ "duration": "143ms",
+ "collect_ms": 90
+}

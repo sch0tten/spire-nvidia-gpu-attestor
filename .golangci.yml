@@ -1,0 +1,42 @@
+version: "2"
+run:
+  timeout: 10m
+  tests: true
+linters:
+  default: standard        # errcheck, govet, ineffassign, staticcheck (incl. gosimple/stylecheck), unused
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - revive
+    - unconvert
+    - unparam
+  settings:
+    gosec:
+      excludes:
+        - G304   # file paths come from the operator's own configuration
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: indent-error-flow
+        - name: errorf
+    misspell: {}   # no locale: the docs use British spelling (enrolment, recognise)
+  exclusions:
+    presets: [comments, std-error-handling]
+    rules:
+      - path: _test\.go
+        linters: [gosec, unparam]
+      - path: ^internal/(bttest|testrefs|fixtures)/
+        linters: [gosec]   # test support: builds deliberately malformed reports with truncating length fields
+      - path: ^(cmd|tools)/
+        text: G703   # the CLIs and the lab probe read/write the paths their user names
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/sch0tten/spire-nvidia-gpu-attestor]

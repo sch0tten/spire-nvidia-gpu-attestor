@@ -1,0 +1,6 @@
+/bin/
+/dist/
+*.test
+*.out
+/testdata/fuzz-work/
+/testdata/rim-cache/

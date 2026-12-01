@@ -1,0 +1,206 @@
+{
+ "description": "Real attestation evidence from the author's lab boards: two NVIDIA RTX PRO 6000 Blackwell boards and one AMD EPYC 8124P (Siena) host. Device certificates carry the cards' serial numbers; they are published unmasked because masking would break NVIDIA's and AMD's signatures. No private key is included. No NVIDIA RIM content is included: NVIDIA's reference values come from NVIDIA's RIM service, fetched by whoever runs the tests (NVGPU_FETCH_RIMS=1) or operates the plugin (cmd/nvgpu-refvals); offline tests use synthetic vendor values built from these captures.",
+ "groups": [
+  {
+   "dir": "gpu/maxq-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4), GB202, project G153 SKU 0520 chip SKU 865",
+   "firmware": "VBIOS 98.02.6a.00.03 (NVIDIA publishes no VBIOS RIM for it), driver 615.71.09",
+   "host": "EPYC 8124P Siena host, SEV-SNP guest cvm-ot-snp (launch measurement 856813ce...e55e), card passed through on vfio-pci, GPU CC mode on",
+   "captured": "2026-11-30",
+   "how": "NVML nvmlDeviceGetConfComputeGpuAttestationReport + nvmlDeviceGetConfComputeGpuCertificate (lab tool nvml-fetch.py) with a random lab nonce (nonce.hex); not bound to an SNP report",
+   "source": "lab stage S2b, capture c01",
+   "files": {
+    "attestation-cert-chain.bin": "f8b77df563bf7f2f1475a16c90f49cb64579e0962854242d153f52350ae56f8f",
+    "nonce.hex": "6a708382cc2e4bd4015c0aeaa4c1c6ca67b3f00819bca0c3d9eafe06afc48d38",
+    "report.bin": "e76b828c3739891284b3872efc0616b4d63730c3ec1f5a6ff12891107646a845"
+   }
+  },
+  {
+   "dir": "gpu/maxq-xeon-c09",
+   "kind": "gpu-capture",
+   "board": "the same Max-Q card as gpu/maxq-c01",
+   "firmware": "VBIOS 98.02.6a.00.03, driver 615.71.09",
+   "host": "Intel Xeon host with no CPU TEE, plain KVM guest, GPU CC forced on (RmConfidentialCompute=0x1)",
+   "captured": "2026-11-29",
+   "how": "as gpu/maxq-c01; used as 'genuine GPU evidence without any SNP evidence'",
+   "source": "lab stage S2a, capture c09 (after a CC off/on cycle)",
+   "files": {
+    "attestation-cert-chain.bin": "754a0f5ec7f4f3dc8a23838f25c1be6bc2487b48225d77998a24a213ccaaa187",
+    "nonce.hex": "cdaa7f1fb45989f27529633e0e0ca3c66023d37f19179e962a5b0e4d4270cdad",
+    "report.bin": "32f8e991fcd3972a6a6efdc856ed42b732ca43a03dffe64b17ebefc38a720bd9"
+   }
+  },
+  {
+   "dir": "gpu/se-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5), GB202, project G153 SKU 0210 chip SKU 895",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM published), driver 615.71.09",
+   "host": "EPYC 8124P Siena host, SEV-SNP guest cvm-l3snp (same launch measurement as cvm-ot-snp), GPU CC mode on",
+   "captured": "2026-11-30T15:32:00Z",
+   "how": "as gpu/maxq-c01",
+   "source": "lab stage S3, se-cap/se-c01",
+   "files": {
+    "attestation-cert-chain.bin": "5e6f90d581dd921825049fc2b6b636ef1dc9aa08cb6089cf7bf57b94bc74f7c9",
+    "nonce.hex": "6192182b7efa77c0bd46af66f9a4302b1de60ac8c68f832866b96f6d0fa50e3a",
+    "report.bin": "f69db649e93edbbba81c6fb0a0b210faea12421f4ff31a92e4ef065a126fa0ce"
+   }
+  },
+  {
+   "dir": "snp",
+   "kind": "snp-capture",
+   "board": "AMD EPYC 8124P (Siena, family 0x19 model 0xA0), signed under AMD's Genoa ARK/ASK",
+   "firmware": "SEV-SNP firmware API 1.58; reported TCB as in the VCEK",
+   "host": "EPYC 8124P Siena host, SEV-SNP guest cvm-l3snp, policy 0x30000",
+   "captured": "2026-11-08T05:31:13Z",
+   "how": "snpguest 0.11.0 report with lab request data (request-data.bin); VCEK/ASK/ARK fetched from AMD KDS that day and verified by snpguest (chain, signature, TCB, CRL)",
+   "source": "lab capture l3snp-20261108",
+   "files": {
+    "ark.pem": "96bff94e97e2b7ddf4bf3b9b7f780f94a46b8c51f52abfdcc283be7df36ce405",
+    "ask.pem": "22fea250e0390b22008c9a415f4bd915ae8cef4a240f9d21702e84eb250b9186",
+    "report.bin": "ff1ad31d00c7642c9cde0e3b7c5234f4df828e0dc580380327be82ba58e815f8",
+    "request-data.bin": "d0e0cdb23212d25a3a9fa8a05a4c7d1d819ab3f51a1d6a886b178de0df589268",
+    "vcek.pem": "43a5e8e50a8aec140deffad0a81e4c0a8b16d7aef1498d5a8bc885e7736b34e5"
+   }
+  },
+  {
+   "dir": "refvals",
+   "kind": "refvals",
+   "host": "n/a",
+   "captured": "2026-11-09",
+   "how": "rvps-owner-maxq.json only: the owner enrolment of our Max-Q's VBIOS (19 SPDM blocks), the card's own digests from its 2026-11-09 capture (lab tool ot.py enroll). It contains no NVIDIA RIM content; a few blocks are equal to the Server Edition's because both VBIOS builds share those components, as the device reports themselves show.",
+   "source": "lab stage S0 (enrolment)",
+   "files": {
+    "rvps-owner-maxq.json": "560650a0f3d37cb1ac58f5420444f2bbfc694a46acf4b6e5141d2e4e1802caa3"
+   }
+  },
+  {
+   "dir": "e2e/maxq-snp-01",
+   "kind": "e2e",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4)",
+   "firmware": "VBIOS 98.02.6a.00.03 (owner-endorsed), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-ot-snp, EPYC 8124P Siena, launch measurement 856813ce...e55e, policy 0x30000",
+   "captured": "2026-11-30T19:38:00Z",
+   "how": "tools/attest-probe (the plugin's agent-half collector, pkg/collector + evidence.Collect) inside the guest answered a live SPIRE v1.16.0 server's challenge (server on a second lab host); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, its agent ID re-derived for trust domain example.org (format 1 does not bind the trust domain and the agent ID path is the SNP report_id, so the plugin replaying this capture under example.org issues exactly this ID: TestE2ERecordedAttestations; the live server ran under the lab's own trust domain), selectors.txt = the server's selectors for that agent (spire-server agent show)",
+   "source": "M2 live battle test, 2026-11-30",
+   "files": {
+    "challenge.hex": "bae2670a10bfa431084228c1eaa3338782d4d9ecefed30d79260717506b84031",
+    "evidence.json": "eadf02c696b7279fb254ee8a83b72c3216b800b8420aae7be79229292dff0408",
+    "result.json": "12ae79a5e2f05650570d08644a1c41910974f5fba3f298559fd4ac626d5de28c",
+    "selectors.txt": "a240700cef68b62b719a6662a7b8ea021b415a6ac197c0d24f6a7e65e562520e"
+   }
+  },
+  {
+   "dir": "e2e/se-snp-01",
+   "kind": "e2e",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5)",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-l3snp, EPYC 8124P Siena, launch measurement 856813ce...e55e, policy 0x30000",
+   "captured": "2026-11-30T19:49:35Z",
+   "how": "tools/attest-probe (the plugin's agent-half collector, pkg/collector + evidence.Collect) inside the guest answered a live SPIRE v1.16.0 server's challenge (server on a second lab host); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, its agent ID re-derived for trust domain example.org (format 1 does not bind the trust domain and the agent ID path is the SNP report_id, so the plugin replaying this capture under example.org issues exactly this ID: TestE2ERecordedAttestations; the live server ran under the lab's own trust domain), selectors.txt = the server's selectors for that agent (spire-server agent show)",
+   "source": "M2 live battle test, 2026-11-30",
+   "files": {
+    "challenge.hex": "da0fb71b266ba41c830fa9aba447a8984a5863d6f07db07febaf123051b59bc2",
+    "evidence.json": "f041f1aa842d471d774c5fafed1d650aec2086f24cc9ed2c249bd6ecd0c91eee",
+    "result.json": "3fefc0136b6c9ea888639547320bd19e30f5a3822e0b9105f0bb8756a4615ae6",
+    "selectors.txt": "737d51f64862039bce6476d3b483628624b119c876562e86e48483c8a2a53d4c"
+   }
+  },
+  {
+   "dir": "e2e/both-snp-01",
+   "kind": "e2e",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1)",
+   "firmware": "as above",
+   "host": "SEV-SNP guest cvm-ot-2gpu (first run of that definition), EPYC 8124P Siena, launch measurement 856813ce...e55e, policy 0x30000",
+   "captured": "2026-11-30T19:53:28Z",
+   "how": "tools/attest-probe (the plugin's agent-half collector, pkg/collector + evidence.Collect) inside the guest answered a live SPIRE v1.16.0 server's challenge (server on a second lab host); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, its agent ID re-derived for trust domain example.org (format 1 does not bind the trust domain and the agent ID path is the SNP report_id, so the plugin replaying this capture under example.org issues exactly this ID: TestE2ERecordedAttestations; the live server ran under the lab's own trust domain), selectors.txt = the server's selectors for that agent (spire-server agent show)",
+   "source": "M2 live battle test, 2026-11-30",
+   "files": {
+    "challenge.hex": "59364bcb243dae423f2f50a893e8e19d361d73b2c4df35d4752af92744e63658",
+    "evidence.json": "9191dc4d3dc21e485d6a578609c0c2c034b32e0ae29f3dc1247213a6e501f26e",
+    "result.json": "96d6af99860a46c29ed0ba4e21352302e65d02082c3fc7e11a29f546140c0b06",
+    "selectors.txt": "87f8338763343c6fb6740e7b308ec673d12b9b33e3047847e88c65bd4bdda7eb"
+   }
+  },
+  {
+   "dir": "e2e-v2/maxq-mb-02",
+   "kind": "e2e-v2",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4)",
+   "firmware": "VBIOS 98.02.6a.00.03 (owner-endorsed, 21-block enrolment incl. blocks 16 and 44), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v1 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash 95a200ff...cb9f is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); launch measurement efc559fa...2396 (equal to sev-snp-measure's prediction), policy 0x30000, EPYC 8124P Siena",
+   "captured": "2026-12-01T07:28:32Z",
+   "how": "tools/attest-probe (the plugin's agent-half collector, pkg/collector + evidence.Collect, both in the measured image) inside the measured-boot guest answered a live SPIRE v1.16.0 server's challenge in wire format 2 (server half on a second lab host, trust domain example.org, policy pinning the measurement, host_data and ID key digest); in the same launch a real spire-agent with this plugin got the node SVID for the same agent ID and a uid-1000 workload its X.509 SVID (verified against the bundle); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show)",
+   "source": "neutral-trust-domain re-capture of the measured-boot run, 2026-12-01",
+   "files": {
+    "challenge.hex": "d7ed94462ee2951f0c9a639ec790f5c8423688515cae252527d23e321a221284",
+    "evidence.json": "dcc278093059d24982a22b202e1926abadb68449d28ef4e87826f8f9bed7e976",
+    "result.json": "8215efcf06e62d394d7d3ef7478b0162d0d41b3e10ea24031fe812e7992219a2",
+    "selectors.txt": "69ac5d76034ba749451a5a68d3815c32f40db63cb4513e7af7c609dbeb3ea5ec"
+   }
+  },
+  {
+   "dir": "e2e-v2/se-mb-02",
+   "kind": "e2e-v2",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5)",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v1 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash 95a200ff...cb9f is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); launch measurement efc559fa...2396 (equal to sev-snp-measure's prediction), policy 0x30000, EPYC 8124P Siena",
+   "captured": "2026-12-01T07:33:04Z",
+   "how": "tools/attest-probe (the plugin's agent-half collector, pkg/collector + evidence.Collect, both in the measured image) inside the measured-boot guest answered a live SPIRE v1.16.0 server's challenge in wire format 2 (server half on a second lab host, trust domain example.org, policy pinning the measurement, host_data and ID key digest); in the same launch a real spire-agent with this plugin got the node SVID for the same agent ID and a uid-1000 workload its X.509 SVID (verified against the bundle); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show)",
+   "source": "neutral-trust-domain re-capture of the measured-boot run, 2026-12-01",
+   "files": {
+    "challenge.hex": "990e9e7ee1f586547df3a73f00d67f1aeac94ffbd23b76ab4c2d205360674646",
+    "evidence.json": "f87784edd154e0b33d7efb56472a03bbc0206edcdad56dc895f31a640bc00dda",
+    "result.json": "33288abd5722f097753567cdbff30a1e4172140fe5a0d1d5000ad2ef139bb1c4",
+    "selectors.txt": "9fa7a84a34cc688f37fe2168325896e25b9f8f157cc471ec7cefd257330f5e81"
+   }
+  },
+  {
+   "dir": "e2e-v2/both-mb-02",
+   "kind": "e2e-v2",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1)",
+   "firmware": "as above",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v1 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash 95a200ff...cb9f is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); launch measurement efc559fa...2396 (equal to sev-snp-measure's prediction), policy 0x30000, EPYC 8124P Siena",
+   "captured": "2026-12-01T07:35:42Z",
+   "how": "tools/attest-probe (the plugin's agent-half collector, pkg/collector + evidence.Collect, both in the measured image) inside the measured-boot guest answered a live SPIRE v1.16.0 server's challenge in wire format 2 (server half on a second lab host, trust domain example.org, policy pinning the measurement, host_data and ID key digest); in the same launch a real spire-agent with this plugin got the node SVID for the same agent ID and a uid-1000 workload its X.509 SVID (verified against the bundle); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show)",
+   "source": "neutral-trust-domain re-capture of the measured-boot run, 2026-12-01",
+   "files": {
+    "challenge.hex": "693271204869309c246cce3d35ce1496254db8cb0fbb792ec42da5f469d3d321",
+    "evidence.json": "194537246d18a8a576879850461a433c5f1bea4e2b5627c5043bf7d5b1158826",
+    "result.json": "ce238ae5cdc66a10309eccd03577f39147f78842b8ac6bd0d9e68d80671d15e0",
+    "selectors.txt": "b2dfc1dd6d8192901a2806c60529d5e3060ce68ece27dbaa2ff989679796a625"
+   }
+  },
+  {
+   "dir": "cc-mode/maxq-on-01",
+   "kind": "cc-mode",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4), the card of gpu/maxq-c01",
+   "firmware": "VBIOS 98.02.6a.00.03 (owner-endorsed, 21-block enrolment), driver 615.71.09",
+   "host": "EPYC 8124P Siena host, SEV-SNP guest launched by measured direct boot: the image of e2e-v2 (same launch measurement efc559fa...2396, host_data 95a200ff...cb9f = dm-verity root hash, ID block family ccmb-v1 image owner), policy 0x30000; the Max-Q card passed through on vfio-pci; GPU CC mode ON (gpu-admin-tools: enable=1, enable-devtools=0); NVML in the guest: ccFeature 1, devToolsMode 0, environment 2 (PROD), ready state 1",
+   "captured": "2026-12-01T08:01:35Z",
+   "how": "tools/attest-probe in the measured image (agent-half collector, as e2e-v2) answered a live SPIRE v1.16.0 server's challenge in wire format 2 (server half on a separate host, trust domain example.org, policy pinning the measurement, host_data and ID key digest; reference values: NVIDIA's RIMs fetched from NVIDIA's RIM service + the 21-block owner enrolment of this Max-Q); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record; ATTESTED (agent ID in result.json)",
+   "source": "control of the CC-mode test (CC on, minutes before the switch to devtools); a CC-on capture after switching back (08:11Z) had the same measurements and opaque data",
+   "files": {
+    "challenge.hex": "d07704b053a94b6477b4af11cbda81a802194f690aa80088cacb9877472f23f7",
+    "evidence.json": "0ba12735121f285642e85204148a65be32bd117558d912b0840c3cd61b50443b",
+    "result.json": "0434edb62e5e39edf631692e6ce754c6c36926425a93263b208db98cb860b7b4"
+   }
+  },
+  {
+   "dir": "cc-mode/maxq-devtools-01",
+   "kind": "cc-mode",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4), the card of gpu/maxq-c01",
+   "firmware": "VBIOS 98.02.6a.00.03 (owner-endorsed, 21-block enrolment), driver 615.71.09",
+   "host": "EPYC 8124P Siena host, SEV-SNP guest launched by measured direct boot: the image of e2e-v2 (same launch measurement efc559fa...2396, host_data 95a200ff...cb9f = dm-verity root hash, ID block family ccmb-v1 image owner), policy 0x30000; the Max-Q card passed through on vfio-pci; GPU CC mode DEVTOOLS (set with NVIDIA gpu-admin-tools v2026.09.29, --set-cc-mode=devtools --reset-after-cc-mode-switch, no host reboot: enable=1, enable-devtools=1); NVML in the guest: ccFeature 1, devToolsMode 1, environment 1 (SIM), ready state 1; nvidia-smi conf-compute -q still prints 'CC State: ON'",
+   "captured": "2026-12-01T08:07:34Z",
+   "how": "tools/attest-probe in the measured image (agent-half collector, as e2e-v2) answered a live SPIRE v1.16.0 server's challenge in wire format 2 (server half on a separate host, trust domain example.org, policy pinning the measurement, host_data and ID key digest; reference values: NVIDIA's RIMs fetched from NVIDIA's RIM service + the 21-block owner enrolment of this Max-Q); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record; REFUSED by the server, reason in refusal.txt (the server log line's reason, detailed_refusals)",
+   "source": "CC-mode test; two more devtools captures (same launch, and a second launch at 08:09Z) had identical measurements",
+   "notes": "Same card, image, driver and server policy as maxq-on-01. Every signed opaque-data field is byte-identical to maxq-on-01 (sys_enable_status 0700, feature_flag 0000, cpr_info 00000000, fwid, ...); the measurements differ in blocks 13, 16 (VBIOS, owner-enrolled) and 49, 50, 54 (NVIDIA's 615.71.09 driver RIM). With CC mode OFF the same guest produced no evidence: the driver refuses the GPU in a CVM (confComputeConstructEngine: GPU confidential compute capability is not enabled), NVML has no device.",
+   "files": {
+    "challenge.hex": "56e3d2cf80d9aad825150e2a89cad47f57ab0823ef7f70a701936dfa8bb3fd72",
+    "evidence.json": "e09c1d4de5483ae50f22bb946d83613b40d3541bed5b307fd957f0e832196d5e",
+    "refusal.txt": "bd6db889ffdf02f2ca221dc61eb30bd2e20ed20ab41c1c3cb0ce4a4e6ea125b6",
+    "result.json": "cc156cbfd78b4549943d78846a68d876071fd02ff86c033f20a6b3a7807786a1"
+   }
+  }
+ ]
+}
