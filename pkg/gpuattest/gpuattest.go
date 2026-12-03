@@ -2,7 +2,8 @@
 // It has no dependency on SEV-SNP (or any CPU TEE) code, so it can be combined with any node attestor (SNP, TPM,
 // cloud) or become an "enhancer" plugin if SPIRE ever supports stacking node attestors (see docs/DESIGN.md).
 //
-// Every GPU must verify (pkg/nvgpu) and pass its appraisal (pkg/refvals); selectors are not positional.
+// Every GPU must verify (pkg/nvgpu) and pass its appraisal (pkg/refvals: measurements and min-SVN records); selectors
+// are not positional.
 package gpuattest
 
 import (
@@ -58,18 +59,26 @@ type GPU struct {
 // Result is the outcome for all GPUs of a node.
 type Result struct {
 	GPUs      []GPU
-	Selectors []string // sorted, deduplicated, "gpu:<name>:<value>"
+	Selectors []string // sorted, deduplicated, "gpu:<name>:<value>" (see Appraise)
 }
 
 // Appraiser verifies and appraises GPU evidence.
 type Appraiser struct {
 	Verifier *nvgpu.Verifier
 	Store    refvals.Store
-	MinGPUs  int // default 1
+	// MinSVN holds the min-SVN records of Store's values (refvals.Refs.MinSVN): every record of the values a GPU is
+	// appraised with must hold (NVIDIA's SDK semantics; docs/DESIGN.md §13).
+	MinSVN  refvals.MinSVNs
+	MinGPUs int // default 1
 	// AllowUncovered accepts a GPU whose measurements include non-zero blocks that no chosen reference value covers
 	// (they are then reported in GPU.Appraisal.Uncovered and by gpu:coverage:partial). The zero value refuses such a
 	// GPU: a measured component nobody appraised is not accepted by default.
 	AllowUncovered bool
+	// OwnerSupplement checks an owner VBIOS value on top of a usable vendor VBIOS value for the same RIM id
+	// (refvals.Options.OwnerSupplement; the servers' owner_values = "supplement"): it only adds constraints, and blocks
+	// only it covers make the GPU gpu:coverage:supplemented. The zero value keeps owner values for VBIOSes NVIDIA
+	// publishes no value for.
+	OwnerSupplement bool
 }
 
 // New returns an appraiser trusting the embedded NVIDIA root and the given reference values.
@@ -81,13 +90,31 @@ func New(store refvals.Store) (*Appraiser, error) {
 	return &Appraiser{Verifier: v, Store: store, MinGPUs: 1}, nil
 }
 
+// NewRefs is New for a reference-value set with min-SVN records (refvals.LoadRefs).
+func NewRefs(refs refvals.Refs) (*Appraiser, error) {
+	a, err := New(refs.Values)
+	if err != nil {
+		return nil, err
+	}
+	a.MinSVN = refs.MinSVN
+	return a, nil
+}
+
 // AppraiseChallenge checks every GPU against Nonce(trustDomain, challenge).
 func (a *Appraiser) AppraiseChallenge(evs []nvgpu.Evidence, trustDomain string, challenge []byte) (*Result, error) {
 	n := Nonce(trustDomain, challenge)
 	return a.Appraise(evs, func(int) []byte { return n })
 }
 
-// Appraise checks GPU i against nonceFor(i). Any GPU failing fails the whole node.
+// DeviceSelectorValue is a device identity as the gpu:device selector (and allowed_gpu_devices) spell it: the
+// certificate serial in upper-case hex.
+func DeviceSelectorValue(deviceID string) string { return strings.ToUpper(deviceID) }
+
+// Appraise checks GPU i against nonceFor(i). Any GPU failing fails the whole node. The selectors are the same for
+// every attestor that uses this package (nvidia_gpu_snp, nvidia_gpu_tdx, nvidia_gpu): gpu:count, and per distinct
+// value gpu:arch, gpu:endorser, gpu:vbios_rim, gpu:driver_rim, gpu:vbios, gpu:device (one per card), gpu:svn and
+// gpu:owner_supplement (the VBIOS RIM ids whose owner value was checked on top of the vendor values), then
+// gpu:endorsers and gpu:coverage for the node.
 func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) (*Result, error) {
 	min := a.MinGPUs
 	if min == 0 {
@@ -100,7 +127,7 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 		return nil, fmt.Errorf("no GPU verifier")
 	}
 	res := &Result{}
-	partial := false
+	partial, supplemented := false, false
 	sel := map[string]bool{fmt.Sprintf("gpu:count:%d", len(evs)): true}
 	seen := map[string]int{}
 	for i, ev := range evs {
@@ -113,7 +140,7 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 			return nil, fmt.Errorf("GPU %d is the same device as GPU %d (device identity %s)", i, j, f.DeviceID)
 		}
 		seen[f.DeviceID] = i
-		ap := a.Store.Appraise(f.Measurements, f.VbiosRimID, f.DriverRimID)
+		ap := refvals.Refs{Values: a.Store, MinSVN: a.MinSVN}.AppraiseGPUWith(f, refvals.Options{OwnerSupplement: a.OwnerSupplement})
 		if !ap.Pass {
 			return nil, fmt.Errorf("GPU %d (%s): %s", i, f.VbiosRimID, ap.Reason)
 		}
@@ -121,15 +148,27 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 			return nil, fmt.Errorf("GPU %d (%s): measured non-zero blocks %v are covered by no reference value "+
 				"(enrol them, or accept partial coverage with uncovered_blocks = \"report\")", i, f.VbiosRimID, ap.Uncovered)
 		}
-		if len(ap.Uncovered) > 0 {
+		switch ap.Coverage() {
+		case refvals.CoveragePartial:
 			partial = true
+		case refvals.CoverageSupplemented:
+			supplemented = true
+		}
+		if ap.Supplement != "" {
+			sel["gpu:owner_supplement:"+f.VbiosRimID] = true
 		}
 		res.GPUs = append(res.GPUs, GPU{f, ap})
 		for _, s := range []string{
 			"gpu:arch:" + f.Arch, "gpu:endorser:" + ap.Endorser, "gpu:vbios_rim:" + f.VbiosRimID,
-			"gpu:driver_rim:" + f.DriverRimID, "gpu:vbios:" + f.VbiosVersion,
+			"gpu:driver_rim:" + f.DriverRimID, "gpu:vbios:" + f.VbiosVersion, "gpu:device:" + DeviceSelectorValue(f.DeviceID),
 		} {
 			sel[s] = true
+		}
+		// A record with includeInResult makes the GPU's runtime value a selector (the SDK makes it a claim).
+		for _, c := range ap.MinSVN {
+			if c.IncludeInResult && c.Pass {
+				sel[fmt.Sprintf("gpu:svn:%s:%d", c.Name, c.SVN)] = true
+			}
 		}
 	}
 	// SPIRE matches an entry when its selectors are a subset of the node's, so "gpu:endorser:vendor" also matches a
@@ -142,12 +181,16 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 		}
 	}
 	sel["gpu:endorsers:"+strings.Join(es, "+")] = true
-	// full: every non-zero measured block of every GPU is covered by a reference value; partial: some are not (only
-	// possible with AllowUncovered). An entry can require gpu:coverage:full.
-	if partial {
-		sel["gpu:coverage:partial"] = true
-	} else {
-		sel["gpu:coverage:full"] = true
+	// full: every non-zero measured block of every GPU is covered by a chosen reference value; supplemented: all are
+	// covered, some only by an owner supplement (only with OwnerSupplement); partial: some are not (only with
+	// AllowUncovered). An entry can require gpu:coverage:full; one written for full never matches the others.
+	switch {
+	case partial:
+		sel["gpu:coverage:"+refvals.CoveragePartial] = true
+	case supplemented:
+		sel["gpu:coverage:"+refvals.CoverageSupplemented] = true
+	default:
+		sel["gpu:coverage:"+refvals.CoverageFull] = true
 	}
 	for s := range sel {
 		res.Selectors = append(res.Selectors, s)

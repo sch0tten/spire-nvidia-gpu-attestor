@@ -1,5 +1,5 @@
 {
- "description": "Real attestation evidence from the author's lab boards: two NVIDIA RTX PRO 6000 Blackwell boards and one AMD EPYC 8124P (Siena) host. Device certificates carry the cards' serial numbers; they are published unmasked because masking would break NVIDIA's and AMD's signatures. No private key is included. No NVIDIA RIM content is included: NVIDIA's reference values come from NVIDIA's RIM service, fetched by whoever runs the tests (NVGPU_FETCH_RIMS=1) or operates the plugin (cmd/nvgpu-refvals); offline tests use synthetic vendor values built from these captures.",
+ "description": "Real attestation evidence from the author's lab boards: two NVIDIA RTX PRO 6000 Blackwell boards and one AMD EPYC 8124P (Siena) host; and, from two rented Google Cloud Confidential VMs (Intel TDX, one NVIDIA H100 SXM5 each), Hopper GPU evidence, real TDX quotes and Intel's collateral for their platform family. From a rented Google Cloud g4-standard-48 Confidential VM (plain AMD SEV), Blackwell GPU evidence of an RTX PRO 6000 Server Edition. Device certificates carry the cards' serial numbers; they are published unmasked because masking would break NVIDIA's and AMD's signatures. No private key is included. No NVIDIA RIM content is included: NVIDIA's reference values come from NVIDIA's RIM service, fetched by whoever runs the tests (NVGPU_FETCH_RIMS=1) or operates the plugin (cmd/nvgpu-refvals); offline tests use synthetic vendor values built from these captures.",
  "groups": [
   {
    "dir": "gpu/maxq-c01",
@@ -200,6 +200,222 @@
     "evidence.json": "e09c1d4de5483ae50f22bb946d83613b40d3541bed5b307fd957f0e832196d5e",
     "refusal.txt": "bd6db889ffdf02f2ca221dc61eb30bd2e20ed20ab41c1c3cb0ce4a4e6ea125b6",
     "result.json": "cc156cbfd78b4549943d78846a68d876071fd02ff86c033f20a6b3a7807786a1"
+   }
+  },
+  {
+   "dir": "gpu/h100-580-c01",
+   "kind": "gpu-capture",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 580.178.04 (open kernel modules); device identity 41F9275522AB528809",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-580), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID f32455455edeee84ccf2e0e90da1f87e, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, nvidia-smi conf-compute: CC status ON, ready state not-ready)",
+   "captured": "2026-12-02T18:59:46Z",
+   "how": "the e2e recorder (pkg/collector through evidence.Collect, GPU-only mode) for a recorder challenge, so nonce.hex = evidence.GPUNonce(\"example.org\", that challenge); report.bin and attestation-cert-chain.bin are NVML's output as sent on the wire",
+   "source": "GCP e2e run 2026-12-02, VM A (driver 580), phase notready, recorder capture gpu-01",
+   "notes": "First real Hopper capture: no chip-info opaque field (35); the chip comes from the device identity certificate's CN 'GH100 A01 GSP BROM' (pkg/nvgpu). Its measurements are identical to captures of the same card after the ready state was set and after a reboot (lab phases ready, reboot). Used by pkg/nvgpu and internal/testrefs (synthetic Hopper vendor values).",
+   "files": {
+    "attestation-cert-chain.bin": "e96b33638288e4f65095aa39c209b0a1358e3da8ddb785c44124f014a97a066a",
+    "nonce.hex": "49a2a58baee6f1f620047eaa05103633c92ab9ab7dcc3206d565c48647f78234",
+    "report.bin": "0dda47ef7ea22118dc43b9de58b2b022a3dd5a32c366b955e31755da623cb0c1"
+   }
+  },
+  {
+   "dir": "gpu/h100-595-c01",
+   "kind": "gpu-capture",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885, another card",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.91.07 (open kernel modules); device identity 41BEBB54D8CA146D3C",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID 72f8a1e7e6013e64df365c67908d0191, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, CC status ON, ready state not-ready)",
+   "captured": "2026-12-02T19:19:43Z",
+   "how": "as gpu/h100-580-c01",
+   "source": "GCP e2e run 2026-12-02, VM B (driver 595), phase notready, recorder capture gpu-01",
+   "notes": "Same VBIOS as gpu/h100-580-c01, other card, other driver: the two captures differ in blocks 8, 22, 23, 26-28, 30-32 and 40-42, which internal/testrefs uses for its synthetic VBIOS/driver split. Measurements identical to the same card's capture after the ready state was set.",
+   "files": {
+    "attestation-cert-chain.bin": "d5d97b3fa9167f355961c8905623d91b6bc0f11b01eee46d60b4f71a89f76cfd",
+    "nonce.hex": "4d444a1aeef758f88cbbc2bf3c9a6487d02db4f95f3af1814e89eefcde108fc1",
+    "report.bin": "6779615f2b24e879b75ec977de2822d571e9020f2f8e848f46df08861e2379ea"
+   }
+  },
+  {
+   "dir": "gpu/g4-se-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5; board 900-2G153-6300-000, part 2BB5-895-A1), GB202, project G153 SKU 0210 chip SKU 895: the same project/SKU/chip SKU as gpu/se-c01, another card",
+   "firmware": "VBIOS 98.02.c4.00.02, driver 595.91.07 (open kernel modules); device identity 41C0812A3EF72B6F5F. NVIDIA publishes a VBIOS RIM for it (NV_GPU_VBIOS_G153_0210_895_9802C40002, last_updated 2026-10-30) that carries a min-SVN record for opaque field 37 (not in this repository)",
+   "host": "GCP g4-standard-48 Confidential VM (plain AMD SEV: no /dev/sev-guest, no TDX, a vTPM only; us-east5-a, Spot), Ubuntu 24.04.5, kernel 7.0.0-1018-gcp; GPU passed through, CC mode ON, GPU ready state NOT set when captured (nvidia-smi conf-compute: CC status ON, ready state not-ready)",
+   "captured": "2026-12-02T20:13:18Z",
+   "how": "the e2e recorder (pkg/collector through evidence.Collect, GPU-only mode; built from this repository's sources at the time) for a recorder challenge, so nonce.hex = evidence.GPUNonce(\"example.org\", challenge.hex) (challenge.hex = the recorder's challenge); report.bin and attestation-cert-chain.bin are NVML's output as sent on the wire",
+   "source": "GCP G4 run 2026-12-02 (us-east5-a), phase notready, recorder capture gpu-01",
+   "notes": "First Blackwell capture from a cloud VM. The opaque data is in the LEGACY format (no NVDAOD header, no value types) with opaque-data version 1 (field 34) and has no field 37, so NVIDIA's current min-SVN semantics refuse this card with this driver when its VBIOS RIM is used (docs/DESIGN.md \u00a713). Used by pkg/nvgpu, pkg/refvals and pkg/gpuattest with SYNTHETIC reference values.",
+   "files": {
+    "attestation-cert-chain.bin": "4acfd87eb4467b9f81aa3f421018a05666c0e16e9e00f7731027ee7dd0c21469",
+    "challenge.hex": "2a645543e77c3af190c067b0bc8f86eed71bfd8ca3f11b024d77ae9a34e0ca04",
+    "nonce.hex": "a43586853ff3034ddd25f4b3f86a058075ad4e4657fc44a8ccdd6224d4da304b",
+    "report.bin": "360e6e62ce9a476e66ea400014c0f5875d582e132f2d87645ebf66a8dfe23d76"
+   }
+  },
+  {
+   "dir": "gpu/g4-se-ready-c01",
+   "kind": "gpu-capture",
+   "board": "the same card as gpu/g4-se-c01",
+   "firmware": "as gpu/g4-se-c01",
+   "host": "the same VM as gpu/g4-se-c01, 33 s later, after the GPU ready state was set (nvidia-smi conf-compute: ready state ready)",
+   "captured": "2026-12-02T20:13:51Z",
+   "how": "as gpu/g4-se-c01, for another recorder challenge (challenge.hex)",
+   "source": "GCP G4 run 2026-12-02 (us-east5-a), phase ready, recorder capture gpu-01",
+   "notes": "Measurements and signed opaque data identical to gpu/g4-se-c01: the ready state does not change the evidence on Blackwell either (pkg/nvgpu TestG4ReadyStateDoesNotChangeEvidence).",
+   "files": {
+    "attestation-cert-chain.bin": "4acfd87eb4467b9f81aa3f421018a05666c0e16e9e00f7731027ee7dd0c21469",
+    "challenge.hex": "f7b65a1e9528516e1a3d81aca83be6461fcea985098073247325286d09b67564",
+    "nonce.hex": "d0860cfb0bf16c25dc10b2116d5368977be4a01bd3d44963652131002db0e08b",
+    "report.bin": "239402719a440a07a294ef6bc77954143a1e1ea1276fd4875455715b92eda299"
+   }
+  },
+  {
+   "dir": "gpu/g4-se-drv595-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5; board 900-2G153-6300-000, part 2BB5-895-A1), GB202, project G153 SKU 0210 chip SKU 895: a third card of that SKU (not gpu/se-c01's nor gpu/g4-se-c01's)",
+   "firmware": "VBIOS 98.02.af.00.0d, driver 595.91.07 (Google's image: Canonical's 595-server open modules); NVIDIA's VBIOS RIM for it (NV_GPU_VBIOS_G153_0210_895_9802AF000D) has no min-SVN record (checked 2026-12-02, not in this repository)",
+   "host": "GCP g4-standard-48 Confidential VM (plain AMD SEV, CPU AMD EPYC 9B45; us-west1-a, Spot), Ubuntu 24.04.5, kernel 7.0.0-1018-gcp, Secure Boot off; GPU passed through, CC mode ON, ready state NOT set",
+   "captured": "2026-12-02T21:23:01Z",
+   "how": "the e2e recorder (built from this repository's sources at the time, GPU-only mode) for a recorder challenge, so nonce.hex = evidence.GPUNonce(\"example.org\", challenge.hex); report.bin and attestation-cert-chain.bin are NVML's output as sent on the wire",
+   "source": "GCP G4 driver-upgrade run 2026-12-02 (us-west1-a), driver 595.91.07 capture gpu-01",
+   "notes": "Same card and boot as gpu/g4-se-drv620-c01, before the driver change. LEGACY opaque layout, version 1, no field 37.",
+   "files": {
+    "attestation-cert-chain.bin": "cc485c1e89ae5f4df60de3ac2cf59195aad81cc76d9804b11784507eeee280cc",
+    "challenge.hex": "7f125779c7fcf0dae97f510ee2e3824eae466d139d76edf4a091d3c5157f0c83",
+    "nonce.hex": "7d45a3ac1ecad4f99900b5b5e226013e06a606dd7b20b94b1d2117f2237b8d10",
+    "report.bin": "3c3ce477672ff8be227c72c463c2e0c9d82983144d4ced61f625a1e4dc43f34a"
+   }
+  },
+  {
+   "dir": "gpu/g4-se-drv620-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5; board 900-2G153-6300-000, part 2BB5-895-A1), GB202, project G153 SKU 0210 chip SKU 895: a third card of that SKU (not gpu/se-c01's nor gpu/g4-se-c01's)",
+   "firmware": "VBIOS 98.02.af.00.0d, driver 620.70.10 (NVIDIA's CUDA-repo nvidia-open 620.70.10-1ubuntu1, DKMS; one lab patch in the nvidia-uvm self-test file uvm_dmabuf_test.c for Ubuntu's 7.0-gcp dma-buf rename, nvidia.ko untouched)",
+   "host": "GCP g4-standard-48 Confidential VM (plain AMD SEV, CPU AMD EPYC 9B45; us-west1-a, Spot), Ubuntu 24.04.5, kernel 7.0.0-1018-gcp, Secure Boot off; GPU passed through, CC mode ON, ready state NOT set; rebooted onto the new driver",
+   "captured": "2026-12-02T21:26:41Z",
+   "how": "the e2e recorder (built from this repository's sources at the time, GPU-only mode) for a recorder challenge, so nonce.hex = evidence.GPUNonce(\"example.org\", challenge.hex); report.bin and attestation-cert-chain.bin are NVML's output as sent on the wire",
+   "source": "GCP G4 driver-upgrade run 2026-12-02 (us-west1-a), driver 620.70.10 capture gpu-01",
+   "notes": "First REAL report in NVIDIA's NVDAOD opaque layout: header NVDAOD profile 0, version 2.0, every field with a value type, and field 37 (FSP_UCODE_MIN_SVN in NVIDIA's RIMs) with value type 0x87 and SVN 3. Same card as gpu/g4-se-drv595-c01: the driver, not the card, decides the layout.",
+   "files": {
+    "attestation-cert-chain.bin": "996ba52851b057433cbcfdc18d4de67ba2b35747c10aaa7314b9e1c4a267f3a7",
+    "challenge.hex": "de18240f49b0e40f2143acaf9f5daed88e035f55d2f1c45121cda39eaec6de03",
+    "nonce.hex": "af312e6158a0a7094bc450859b1550cf1c71531a7a5715a5833b12463e313c18",
+    "report.bin": "f4f356feeffe804421033eec3b7846dad64c72c28f21fad533f9050479856827"
+   }
+  },
+  {
+   "dir": "e2e-gcp/a580-gpu-01",
+   "kind": "e2e-gcp-gpu",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 580.178.04 (open kernel modules); device identity 41F9275522AB528809",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-580), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID f32455455edeee84ccf2e0e90da1f87e, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-02T18:59:49Z",
+   "how": "tools/attest-probe in the TD (agent half: pkg/collector + evidence.Collect) answered the live server's challenge; server half and probe built from this repository's sources at the time (pre-release v0.2.0 code), SPIRE v1.16.0 server on the same VM, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show) (GPU-only attestor nvidia_gpu, wire format GPU-only v1); live policy (server.conf for the TDX groups): reference values = NVIDIA's RIMs for this VBIOS and driver fetched from NVIDIA's RIM service (not in this repository), uncovered_blocks = \"report\" because measurement block 10 is covered by neither RIM, hence gpu:coverage:partial in selectors.txt; the tests replay with SYNTHETIC vendor values (internal/testrefs) and say which selectors depend on them",
+   "source": "GCP e2e run 2026-12-02, VM A (driver 580), first boot, live recording gpu-01",
+   "notes": "Replayed by internal/gpuserver.",
+   "files": {
+    "challenge.hex": "23127abe270f617d7892b9914581eae9d0b7ee326b4204c4cc192033ba904865",
+    "evidence.json": "0f72545bf2acd107843f029b18d7a829f7b9418f13c5b193e8256bdde15b569f",
+    "result.json": "bf5b97949f185652e736b8c335d2f330db21147d60eca1fba6d956fd88b029ac",
+    "selectors.txt": "4fa93cd26e685c5950c9b8043cbc26f0407ac661ae006dd7f4bb1914d4b80666"
+   }
+  },
+  {
+   "dir": "e2e-gcp/b595-gpu-01",
+   "kind": "e2e-gcp-gpu",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.91.07 (open kernel modules); device identity 41BEBB54D8CA146D3C",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID 72f8a1e7e6013e64df365c67908d0191, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-02T19:19:46Z",
+   "how": "tools/attest-probe in the TD (agent half: pkg/collector + evidence.Collect) answered the live server's challenge; server half and probe built from this repository's sources at the time (pre-release v0.2.0 code), SPIRE v1.16.0 server on the same VM, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show) (GPU-only attestor nvidia_gpu); live policy (server.conf for the TDX groups): reference values = NVIDIA's RIMs for this VBIOS and driver fetched from NVIDIA's RIM service (not in this repository), uncovered_blocks = \"report\" because measurement block 10 is covered by neither RIM, hence gpu:coverage:partial in selectors.txt; the tests replay with SYNTHETIC vendor values (internal/testrefs) and say which selectors depend on them",
+   "source": "GCP e2e run 2026-12-02, VM B (driver 595), first boot, live recording gpu-01",
+   "notes": "Replayed by internal/gpuserver.",
+   "files": {
+    "challenge.hex": "3034f2548f0208f0ef5157d2aef964917cbee817ac3fe27c473ee8180f5e3763",
+    "evidence.json": "53551c607d037a6eee4d3077a6e98af5597d9f7a48f1c561056859bebd0d1370",
+    "result.json": "612b7c4b160158b89c4dfb0091db9436f13908e2848c5d6917b8588a9cddd92c",
+    "selectors.txt": "f53693cc077b7f901780d077e03130dbdcce0ca20a21c955d8879c39e91d9e22"
+   }
+  },
+  {
+   "dir": "e2e-gcp/a580-tdx-01",
+   "kind": "e2e-gcp-tdx",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 580.178.04 (open kernel modules); device identity 41F9275522AB528809",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-580), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID f32455455edeee84ccf2e0e90da1f87e, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-02T18:59:51Z",
+   "how": "tools/attest-probe in the TD (agent half: pkg/collector + evidence.Collect) answered the live server's challenge; server half and probe built from this repository's sources at the time (pre-release v0.2.0 code), SPIRE v1.16.0 server on the same VM, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show) (nvidia_gpu_tdx, wire format 2; TDX quote format 4, 4,939 bytes zero-padded to 8,000, from go-tdx-guest's client, which tries configfs-tsm before /dev/tdx_guest: the guest kernel offers both and which one answered was not logged); server.conf = the live server's configuration, whose allowed_mrtds and allowed_rtmr0-2 were pinned to the values this boot reported; live policy (server.conf for the TDX groups): reference values = NVIDIA's RIMs for this VBIOS and driver fetched from NVIDIA's RIM service (not in this repository), uncovered_blocks = \"report\" because measurement block 10 is covered by neither RIM, hence gpu:coverage:partial in selectors.txt; the tests replay with SYNTHETIC vendor values (internal/testrefs) and say which selectors depend on them",
+   "source": "GCP e2e run 2026-12-02, VM A (driver 580), first boot, live recording tdx-01 and the live server configuration",
+   "notes": "First boot of VM A. Replayed by pkg/tdx and internal/tdxserver against intel/00806f050000.json.",
+   "files": {
+    "challenge.hex": "ae3a4d9f60ceeb35b2647f5538201ca732a3229eb6e9ab7461d7a858829371c1",
+    "evidence.json": "00bc79b6312fda37042e598e5ebdfb3c04a3f5e0ef7eda6c871c51192a0b4a76",
+    "result.json": "89daa12cb2d0030e24077989becf3ea1d9afae664ab739e3d5d7ca6bd778d16e",
+    "selectors.txt": "0247c1976119c5f84e42a1764ec1ece4d2cbd7801ac6682901b01101948c893e",
+    "server.conf": "c52b677620614ecddd4a22d805052fb88bdacc84ce4f229ac16dc42d5c8f51b1"
+   }
+  },
+  {
+   "dir": "e2e-gcp/b595-tdx-01",
+   "kind": "e2e-gcp-tdx",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.91.07 (open kernel modules); device identity 41BEBB54D8CA146D3C",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID 72f8a1e7e6013e64df365c67908d0191, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-02T19:19:48Z",
+   "how": "tools/attest-probe in the TD (agent half: pkg/collector + evidence.Collect) answered the live server's challenge; server half and probe built from this repository's sources at the time (pre-release v0.2.0 code), SPIRE v1.16.0 server on the same VM, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show) (nvidia_gpu_tdx); server.conf = the live server's configuration (pins: this boot's MRTD and RTMR0-2); live policy (server.conf for the TDX groups): reference values = NVIDIA's RIMs for this VBIOS and driver fetched from NVIDIA's RIM service (not in this repository), uncovered_blocks = \"report\" because measurement block 10 is covered by neither RIM, hence gpu:coverage:partial in selectors.txt; the tests replay with SYNTHETIC vendor values (internal/testrefs) and say which selectors depend on them",
+   "source": "GCP e2e run 2026-12-02, VM B (driver 595), first boot, live recording tdx-01 and the live server configuration",
+   "notes": "First boot of VM B, another host and image: MRTD equal to VM A's, RTMR0-2 different (the image's boot entry, partition and filesystem UUIDs are measured). Replayed by pkg/tdx and internal/tdxserver.",
+   "files": {
+    "challenge.hex": "66ff52f303f74403392da2521c9eea06c93c4310f17bd4165d698810a696199d",
+    "evidence.json": "1829ac59768b9a22a8dbb7be838429beff6e3e5e12eecc262a64a81ba4ecccef",
+    "result.json": "9d2d094b98655827c70011530d235d7814ac0c00640eb9deff8acd8ed8909a23",
+    "selectors.txt": "452bd9c45ef97a94aebbb2df65b0ef9ae58afbf6a3fc902e0efd078b7f28f6c8",
+    "server.conf": "9aa35f1d3503648cc47579410039c30186e9b2ff38f4b7294d0e362b1ca5fc38"
+   }
+  },
+  {
+   "dir": "e2e-gcp/a580-reboot-tdx-01",
+   "kind": "e2e-gcp-tdx",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 580.178.04 (open kernel modules); device identity 41F9275522AB528809",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-580), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID f32455455edeee84ccf2e0e90da1f87e, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (second boot (guest reboot), not-ready again)",
+   "captured": "2026-12-02T19:03:58Z",
+   "how": "tools/attest-probe in the TD (agent half: pkg/collector + evidence.Collect) answered the live server's challenge; server half and probe built from this repository's sources at the time (pre-release v0.2.0 code), SPIRE v1.16.0 server on the same VM, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (agent ID issued), selectors.txt = the server's selectors for that agent (spire-server agent show) (nvidia_gpu_tdx); server.conf = the live server's configuration after re-pinning RTMR1 (the first boot's pins refused this boot live); live policy (server.conf for the TDX groups): reference values = NVIDIA's RIMs for this VBIOS and driver fetched from NVIDIA's RIM service (not in this repository), uncovered_blocks = \"report\" because measurement block 10 is covered by neither RIM, hence gpu:coverage:partial in selectors.txt; the tests replay with SYNTHETIC vendor values (internal/testrefs) and say which selectors depend on them",
+   "source": "GCP e2e run 2026-12-02, VM A (driver 580), second boot, live recording tdx-01 and the live server configuration",
+   "notes": "Kept for the RTMR1 change between the first and later boots: only the measured GPT (EV_EFI_GPT_EVENT) differs, because cloud-init grew the root partition to the 200 GB disk during the first boot (docs/DESIGN.md \u00a712). MRTD, RTMR0, RTMR2 and the agent ID are the first boot's. internal/tdxserver replays it under the first boot's pins (refused) and its own (attested).",
+   "files": {
+    "challenge.hex": "860a61a5871b69c3a5bfb466eac06e7a71027629e734e39615b5dd012da75a4c",
+    "evidence.json": "e6a23182a8848bcedfa27f718d4b27ba3d32c9a1876cee554bb8e6acc352aa9d",
+    "result.json": "45f97382099928cdde612f8c2a57219dc276b104ff087e44b526d39941f4569d",
+    "selectors.txt": "1dbf58a7fb195aac8d7481827a1e85cbb1d55094a5305df806fc1c96299190e1",
+    "server.conf": "71727c88a73556901b635eb4f8f2b43304a033d738b3f7ff48d5d0b18f0976d5"
+   }
+  },
+  {
+   "dir": "e2e-gcp/a580-boot3-tdx-01",
+   "kind": "e2e-gcp-tdx-raw",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 580.178.04 (open kernel modules); device identity 41F9275522AB528809",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-580), kernel 7.0.0-1018-gcp, 200 GB boot disk; TD on a host with PCK PPID f32455455edeee84ccf2e0e90da1f87e, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (third boot, not-ready)",
+   "captured": "2026-12-02T19:06:35Z",
+   "how": "the e2e recorder (pkg/collector + tdxcollector through evidence.Collect, wire format 2) for a recorder challenge, trust domain example.org; no live server: challenge.hex = the recorder's challenge, evidence.json = the evidence for it, meta.json = the recorder's record",
+   "source": "GCP e2e run 2026-12-02, VM A (driver 580), third boot, recorder output tdx-01",
+   "notes": "Kept to show that RTMR1 is stable after the first boot: boot 3's MRTD and RTMRs equal boot 2's (e2e-gcp/a580-reboot-tdx-01), so the boot-2 pins admit it (pkg/tdx, internal/tdxserver).",
+   "files": {
+    "challenge.hex": "717b983626a0ecfaa9d2cef45ec3d971f57d0d2749dd237c399cd480d379804c",
+    "evidence.json": "47677775ba6cd4fcd2cd8e638af8e674ca05a312eaac730080c4d26551845ec9",
+    "meta.json": "2dc59a363265be9e18da329776c89eb03c6ebbbca4ca350193f3d7fe8f043e52"
+   }
+  },
+  {
+   "dir": "intel",
+   "kind": "tdx-collateral",
+   "host": "n/a (Intel PCS, public)",
+   "captured": "2026-12-02T19:19:43Z",
+   "how": "cmd/tdx-collateral fetch -quote <VM B's quote> (Intel PCS v4: TCB info for FMSPC 00806f050000, TDX QE identity, platform-CA PCK CRL, root CA CRL), as Intel served them; TCB evaluation data number 20, TCB info issued 2026-12-02T18:50:00Z, PCK CRL 18:47:43Z, QE identity 18:41:07Z; current until 2027-01-01T18:41:07Z (QE identity nextUpdate)",
+   "source": "GCP e2e run 2026-12-02, VM B (driver 595): the collateral fetched for its quote",
+   "notes": "One file serves every TDX fixture: every document in it was issued before the first recording (18:59:51Z). VM A's live server loaded its own fetch from 18:59:46Z, whose TCB info has the same levels (issued 17:49:35Z) and whose PCK CRL is an hour older.",
+   "files": {
+    "00806f050000.json": "16cde6ad52422e164e7f38318ff236d1aaec0960486fdbbeb5cdf578f1fcb7f7"
    }
   }
  ]

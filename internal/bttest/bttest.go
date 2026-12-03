@@ -38,16 +38,35 @@ type Report struct {
 	RespHdr   []byte // 4 bytes
 	Blocks    []Block
 	RespNonce []byte // 32
-	Opaque    []TLV
+	// NVDAOD, when set, writes the opaque data in NVIDIA's NVDAOD layout (this header, then type, value type, size,
+	// data entries); nil writes the legacy layout (type, size, data), in which value types are not written.
+	NVDAOD *NVDAODHeader
+	Opaque []TLV
+	// OpaqueRaw, when non-nil, is written as the opaque data instead of NVDAOD and Opaque (for malformed layouts).
+	OpaqueRaw []byte
 	// NBlocksOverride, when >= 0, is written instead of len(Blocks).
 	NBlocksOverride int
 }
 
 // TLV is one NVIDIA opaque-data field.
 type TLV struct {
-	Type  uint16
-	Value []byte
+	Type      uint16
+	Value     []byte
+	ValueType uint16 // NVDAOD only
 }
+
+// NVDAODHeader is the 12-byte NVDAOD opaque-data header after its magic: profile, major, minor, two bytes reserved.
+type NVDAODHeader struct {
+	Profile      uint16
+	Major, Minor uint8
+	Reserved     [2]byte
+}
+
+// MinSVNValueType is the NVDAOD value type of a min-SVN field (2-byte little-endian SVN).
+const MinSVNValueType = 0x87
+
+// SVN encodes a min-SVN field value (u16 little-endian).
+func SVN(v uint16) []byte { return binary.LittleEndian.AppendUint16(nil, v) }
 
 // ParseReport splits a well-formed report (a fixture) into its parts.
 func ParseReport(t testing.TB, raw []byte) *Report {
@@ -70,12 +89,74 @@ func ParseReport(t testing.TB, raw []byte) *Report {
 	o += 32
 	olen := int(binary.LittleEndian.Uint16(resp[o:]))
 	od := resp[o+2 : o+2+olen]
-	for i := 0; i < len(od); {
-		l := int(binary.LittleEndian.Uint16(od[i+2:]))
-		r.Opaque = append(r.Opaque, TLV{binary.LittleEndian.Uint16(od[i:]), append([]byte(nil), od[i+4:i+4+l]...)})
-		i += 4 + l
+	start, hdr := 0, 4
+	if len(od) >= 12 && string(od[:6]) == "NVDAOD" {
+		r.NVDAOD = &NVDAODHeader{Profile: binary.LittleEndian.Uint16(od[6:]), Major: od[8], Minor: od[9], Reserved: [2]byte{od[10], od[11]}}
+		start, hdr = 12, 6
+	}
+	for i := start; i < len(od); {
+		f := TLV{Type: binary.LittleEndian.Uint16(od[i:])}
+		if r.NVDAOD != nil {
+			f.ValueType = binary.LittleEndian.Uint16(od[i+2:])
+		}
+		l := int(binary.LittleEndian.Uint16(od[i+hdr-2:]))
+		f.Value = append([]byte(nil), od[i+hdr:i+hdr+l]...)
+		r.Opaque = append(r.Opaque, f)
+		i += hdr + l
 	}
 	return r
+}
+
+// ToNVDAOD switches the report to the NVDAOD layout (header version major.minor, profile 0); existing fields keep
+// value type 0.
+func (r *Report) ToNVDAOD(major, minor uint8) *Report {
+	r.NVDAOD = &NVDAODHeader{Major: major, Minor: minor}
+	return r
+}
+
+// SetTyped replaces or adds an opaque field with a value type (written only in the NVDAOD layout).
+func (r *Report) SetTyped(typ, valueType uint16, v []byte) *Report {
+	r.SetOpaque(typ, v)
+	for i := range r.Opaque {
+		if r.Opaque[i].Type == typ {
+			r.Opaque[i].ValueType = valueType
+		}
+	}
+	return r
+}
+
+// DropOpaque removes an opaque field.
+func (r *Report) DropOpaque(typ uint16) *Report {
+	out := r.Opaque[:0]
+	for _, f := range r.Opaque {
+		if f.Type != typ {
+			out = append(out, f)
+		}
+	}
+	r.Opaque = out
+	return r
+}
+
+// OpaqueBytes serialises the opaque data as Unsigned writes it.
+func (r *Report) OpaqueBytes() []byte {
+	if r.OpaqueRaw != nil {
+		return r.OpaqueRaw
+	}
+	var od []byte
+	if h := r.NVDAOD; h != nil {
+		od = append(od, "NVDAOD"...)
+		od = binary.LittleEndian.AppendUint16(od, h.Profile)
+		od = append(od, h.Major, h.Minor, h.Reserved[0], h.Reserved[1])
+	}
+	for _, f := range r.Opaque {
+		od = binary.LittleEndian.AppendUint16(od, f.Type)
+		if r.NVDAOD != nil {
+			od = binary.LittleEndian.AppendUint16(od, f.ValueType)
+		}
+		od = binary.LittleEndian.AppendUint16(od, uint16(len(f.Value)))
+		od = append(od, f.Value...)
+	}
+	return od
 }
 
 // SetNonce sets the requester nonce.
@@ -112,7 +193,7 @@ func (r *Report) SetOpaque(typ uint16, v []byte) *Report {
 			return r
 		}
 	}
-	r.Opaque = append(r.Opaque, TLV{typ, v})
+	r.Opaque = append(r.Opaque, TLV{Type: typ, Value: v})
 	return r
 }
 
@@ -127,13 +208,7 @@ func (r *Report) Unsigned() []byte {
 		binary.LittleEndian.PutUint16(h[2:], uint16(len(blk)))
 		rec = append(append(rec, h...), blk...)
 	}
-	var od []byte
-	for _, f := range r.Opaque {
-		h := make([]byte, 4)
-		binary.LittleEndian.PutUint16(h, f.Type)
-		binary.LittleEndian.PutUint16(h[2:], uint16(len(f.Value)))
-		od = append(append(od, h...), f.Value...)
-	}
+	od := r.OpaqueBytes()
 	n := len(r.Blocks)
 	if r.NBlocksOverride >= 0 {
 		n = r.NBlocksOverride
@@ -219,11 +294,20 @@ type Device struct {
 // NewDevice makes a card whose device-identity certificate has the given subject serialNumber ("" = none).
 func (c *CA) NewDevice(t testing.TB, deviceSerial string) *Device {
 	t.Helper()
+	return c.NewDeviceCN(t, deviceSerial, "BT GSP BROM")
+}
+
+// NewDeviceCN is NewDevice with the device-identity certificate's common name (e.g. "GH100 A01 GSP BROM", which the
+// verifier reads as the chip of a Hopper report without a chip-info field).
+func (c *CA) NewDeviceCN(t testing.TB, deviceSerial, cn string) *Device {
+	t.Helper()
 	d := &Device{ca: c, bromKey: key(t), leafKey: key(t)}
-	d.Brom = mk(t, caTmpl(c.next(), pkix.Name{SerialNumber: deviceSerial, CommonName: "BT GSP BROM"}), c.Prov, &d.bromKey.PublicKey, c.provKey)
+	d.Brom = mk(t, caTmpl(c.next(), pkix.Name{SerialNumber: deviceSerial, CommonName: cn}), c.Prov, &d.bromKey.PublicKey, c.provKey)
 	return d
 }
 
+// OIDAlias (TCG DiceTcbInfoAlias, Blackwell) and OIDHopper (tcg-dice-TcbInfo with NVIDIA's Hopper layout) are the
+// FWID extension OIDs pkg/nvgpu reads; the synthetic leaf certificates carry one of them.
 var (
 	OIDAlias  = asn1.ObjectIdentifier{2, 23, 133, 5, 4, 1, 1}
 	OIDHopper = asn1.ObjectIdentifier{2, 23, 133, 5, 4, 1}

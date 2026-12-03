@@ -1,6 +1,6 @@
 package gpuattest
 
-// Battle-test cases (independent review, 2026-11-30; results/2026-12-01-spire-gpu-attestor-battle-test in the lab).
+// Battle-test cases (independent review, 2026-11-30; findings F1-F8 in docs/REVIEWS.md).
 // "Regression" tests pin a finding that was fixed; "INFO" tests assert a documented limit (docs/DESIGN.md §1) and
 // should change only together with it; "HOLDS" tests assert a defence that held.
 

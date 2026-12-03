@@ -18,8 +18,8 @@ for pkg in $(go list ./... | grep "${1:-.}"); do
   done
 done
 # a floor, so a refactor that loses targets (or a pattern that matches none) cannot pass silently
-if [ -z "${1:-}" ] && [ "$count" -lt "${MIN_FUZZ_TARGETS:-18}" ]; then
-  echo "only $count fuzz targets found, expected at least ${MIN_FUZZ_TARGETS:-18}"; fail=1
+if [ -z "${1:-}" ] && [ "$count" -lt "${MIN_FUZZ_TARGETS:-26}" ]; then
+  echo "only $count fuzz targets found, expected at least ${MIN_FUZZ_TARGETS:-26}"; fail=1
 fi
 echo "$count fuzz targets"
 exit $fail

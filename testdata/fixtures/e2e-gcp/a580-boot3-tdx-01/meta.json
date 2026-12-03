@@ -1,0 +1,8 @@
+{
+ "collect_ms": 110,
+ "gpus": 1,
+ "mode": "tdx",
+ "quote_bytes": 8000,
+ "time": "2026-12-02T19:06:35.38381648Z",
+ "trust_domain": "example.org"
+}

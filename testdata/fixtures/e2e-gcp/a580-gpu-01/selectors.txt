@@ -1,0 +1,10 @@
+nvidia_gpu:gpu:arch:hopper
+nvidia_gpu:gpu:count:1
+nvidia_gpu:gpu:coverage:partial
+nvidia_gpu:gpu:device:41F9275522AB528809
+nvidia_gpu:gpu:driver_rim:NV_GPU_DRIVER_GH100_580.178.04
+nvidia_gpu:gpu:endorser:vendor
+nvidia_gpu:gpu:endorsers:vendor
+nvidia_gpu:gpu:vbios:96.00.db.00.02
+nvidia_gpu:gpu:vbios_rim:NV_GPU_VBIOS_G520_0200_885_9600DB0002
+nvidia_gpu:tee:none

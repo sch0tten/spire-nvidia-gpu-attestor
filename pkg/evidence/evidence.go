@@ -43,6 +43,7 @@ const Version = 2
 const VersionM2 = 1
 
 const (
+	// ChallengeSize is the length of the server's challenge in bytes.
 	ChallengeSize = 32
 	// MaxTrustDomainLen is SPIFFE's limit on a trust domain name.
 	MaxTrustDomainLen = 255
@@ -80,7 +81,7 @@ func DecodeHello(raw []byte) (*Hello, error) {
 	}
 	h := new(Hello)
 	if err := strictUnmarshal(raw, h); err != nil {
-		return nil, fmt.Errorf("hello: %w", err)
+		return nil, mismatch(raw, fmt.Errorf("hello: %w", err), SpeaksFormat2)
 	}
 	if h.Version != Version {
 		return nil, fmt.Errorf("hello: version %d, this server speaks %d", h.Version, Version)
@@ -97,6 +98,14 @@ func DecodeVersion(raw []byte, version int) (*Evidence, error) {
 	if len(raw) > MaxEvidenceSize {
 		return nil, fmt.Errorf("evidence is %d bytes, limit %d", len(raw), MaxEvidenceSize)
 	}
+	ev, err := decodeVersion(raw, version)
+	if err != nil {
+		return nil, mismatch(raw, err, SpeaksSNP)
+	}
+	return ev, nil
+}
+
+func decodeVersion(raw []byte, version int) (*Evidence, error) {
 	ev := new(Evidence)
 	if err := strictUnmarshal(raw, ev); err != nil {
 		return nil, fmt.Errorf("evidence: %w", err)

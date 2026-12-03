@@ -1,11 +1,10 @@
-// Package server is the server half of the node attestor: it issues the challenge, verifies the SEV-SNP report and
+// Package server is the server half of the nvidia_gpu_snp node attestor: it issues the challenge, verifies the SEV-SNP report and
 // every NVIDIA GPU's evidence, appraises each GPU against vendor/owner reference values and returns the agent ID and
 // selectors.
 package server
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -22,10 +21,11 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/pluginconf"
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/serverkit"
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/version"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/evidence"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/gpuattest"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/nvgpu"
-	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/refvals"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/snp"
 )
 
@@ -68,6 +68,11 @@ type Config struct {
 	// What to do with measured non-zero GPU blocks that no reference value covers: "refuse" (default) or "report"
 	// (accept, log them at Info and emit gpu:coverage:partial). DESIGN §8, decision 7.
 	UncoveredBlocks string `hcl:"uncovered_blocks"`
+	// How owner values (owner/nvidia/rim/<VBIOS RIM id>) are used: "fallback" (default: only for a VBIOS NVIDIA
+	// publishes no usable value for) or "supplement" (also checked on top of NVIDIA's VBIOS value: every block the
+	// owner value lists must match too, blocks only it covers count as covered and give gpu:coverage:supplemented;
+	// it never replaces or relaxes a vendor digest). DESIGN §4.
+	OwnerValues string `hcl:"owner_values"`
 }
 
 type configured struct {
@@ -118,9 +123,8 @@ type Plugin struct {
 	challengeTimeout time.Duration
 }
 
-// DefaultChallengeTimeout bounds the time between the challenge and its response. Collecting the evidence takes
-// ~0.1 s per attestation on the lab's hardware; a minute leaves room for slow NVML initialisation on large nodes.
-const DefaultChallengeTimeout = time.Minute
+// DefaultChallengeTimeout bounds the time between the challenge and its response (serverkit).
+const DefaultChallengeTimeout = serverkit.DefaultChallengeTimeout
 
 // New returns a plugin with production defaults.
 func New() *Plugin {
@@ -138,21 +142,26 @@ func New() *Plugin {
 			v.Clock = now
 			return v, nil
 		},
-		decode:        evidence.Decode,
-		gpuNonceFor:   func(td string, ch []byte, _ int) []byte { return evidence.GPUNonce(td, ch) },
-		reportDataFor: evidence.SNPReportData,
-		challenge: func() ([]byte, error) {
-			b := make([]byte, evidence.ChallengeSize)
-			_, err := rand.Read(b)
-			return b, err
-		},
+		decode:           evidence.Decode,
+		gpuNonceFor:      func(td string, ch []byte, _ int) []byte { return evidence.GPUNonce(td, ch) },
+		reportDataFor:    evidence.SNPReportData,
+		challenge:        serverkit.NewChallenge,
 		now:              time.Now,
 		challengeTimeout: DefaultChallengeTimeout,
 	}
 }
 
 // SetLogger is called by the plugin framework.
-func (p *Plugin) SetLogger(l hclog.Logger) { p.logger = l }
+func (p *Plugin) SetLogger(l hclog.Logger) {
+	p.logger = l
+	l.Info("plugin loaded", version.LogArgs(PluginName)...)
+}
+
+// SetReplayHooks replaces the challenge source and the clock, so that tests in other packages can replay a recorded
+// attestation (internal/crosscheck). Production never calls it; the package is internal to this module.
+func (p *Plugin) SetReplayHooks(challenge func() ([]byte, error), now func() time.Time) {
+	p.challenge, p.now = challenge, now
+}
 
 // build parses and checks a configuration and loads everything it names. Configure and Validate share it.
 func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configured, []string, error) {
@@ -178,13 +187,10 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 		sort.Strings(missing)
 		return nil, nil, fmt.Errorf("plugin_data: %s required", strings.Join(missing, ", "))
 	}
-	switch c.UncoveredBlocks {
-	case "", "refuse", "report":
-	default:
-		return nil, nil, fmt.Errorf("uncovered_blocks = %q: want \"refuse\" (default) or \"report\"", c.UncoveredBlocks)
-	}
-	if c.MinGPUs < 0 || c.MinGPUs > evidence.MaxGPUs {
-		return nil, nil, fmt.Errorf("min_gpus = %d: want 0-%d (0 means 1)", c.MinGPUs, evidence.MaxGPUs)
+	gs := serverkit.GPUSettings{ReferenceValues: c.ReferenceValues, MinGPUs: c.MinGPUs, UncoveredBlocks: c.UncoveredBlocks,
+		OwnerValues: c.OwnerValues}
+	if err := gs.Check(); err != nil {
+		return nil, nil, err
 	}
 	var allowed map[string]bool
 	switch {
@@ -235,26 +241,18 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 		"otherwise they name the firmware and vCPU configuration, and whoever controls the guest disk controls the software "+
 		"that binds GPU evidence to the VM. host_data and an ID block do not change that: the launching host supplies both "+
 		"(docs/DESIGN.md §1). The plugin cannot check which kind these measurements are")
-	refs, err := refvals.Load(c.ReferenceValues...)
+	refs, err := gs.LoadRefs()
 	if err != nil {
-		return nil, nil, fmt.Errorf("reference_values: %w", err)
-	}
-	if len(refs) == 0 {
-		return nil, nil, errors.New("reference_values: no reference value in the files")
+		return nil, nil, err
 	}
 	sv, err := p.newSNP(c, p.now)
 	if err != nil {
 		return nil, nil, fmt.Errorf("SNP verifier: %w", err)
 	}
-	ga, err := gpuattest.New(refs)
+	ga, err := gs.Appraiser(refs, p.now)
 	if err != nil {
-		return nil, nil, fmt.Errorf("GPU appraiser: %w", err)
+		return nil, nil, err
 	}
-	ga.Verifier.Clock = p.now
-	if c.MinGPUs > 0 {
-		ga.MinGPUs = c.MinGPUs
-	}
-	ga.AllowUncovered = c.UncoveredBlocks == "report"
 	return &configured{core.TrustDomain, ga, sv, allowed, identity, c.DetailedRefusals}, warnings, nil
 }
 
@@ -291,90 +289,31 @@ func (p *Plugin) getConfig() (*configured, error) {
 	return p.cfg, nil
 }
 
-// Attest runs payload -> challenge -> response -> attributes.
+// Attest runs payload -> challenge -> response -> attributes (serverkit.Exchange).
 func (p *Plugin) Attest(stream nodeattestorv1.NodeAttestor_AttestServer) error {
 	cfg, err := p.getConfig()
 	if err != nil {
 		return err
 	}
-	req, err := stream.Recv()
-	if err != nil {
-		return err
-	}
-	if _, err := evidence.DecodeHello(req.GetPayload()); err != nil {
-		return status.Errorf(codes.InvalidArgument, "attestation payload: %s", bounded(err.Error()))
-	}
-	ch, err := p.challenge()
-	if err != nil {
-		return status.Errorf(codes.Internal, "challenge: %v", err)
-	}
-	if err := stream.Send(&nodeattestorv1.AttestResponse{Response: &nodeattestorv1.AttestResponse_Challenge{Challenge: ch}}); err != nil {
-		return err
-	}
-	resp, err := p.recvWithin(stream, p.challengeTimeout)
-	if err != nil {
-		return err
-	}
-	ev, err := p.decode(resp.GetChallengeResponse())
-	if err != nil {
-		reason := bounded(err.Error()) // attacker-chosen bytes (a quoted JSON key) can be in it
-		p.logger.Warn("node attestation refused", "reason", reason)
-		return status.Errorf(codes.InvalidArgument, "challenge response: %s", reason)
-	}
-	attrs, err := p.appraise(cfg, ch, ev)
-	if err != nil {
-		ref := refusalRef()
-		reason := bounded(err.Error())
-		p.logger.Warn("node attestation refused", "ref", ref, "reason", reason)
-		if cfg.detailedRefusals {
-			return status.Errorf(codes.PermissionDenied, "attestation refused (ref %s): %s", ref, reason)
-		}
-		// The caller is not authenticated: the reason (which measurement, block or RIM id failed) stays in the
-		// server log, under the reference the agent's log shows (DESIGN §8, decision 8).
-		return status.Errorf(codes.PermissionDenied, "attestation refused (ref %s; the reason is in the SPIRE server log)", ref)
-	}
-	p.logger.Debug("node attested", "agent_id", attrs.SpiffeId, "selectors", strings.Join(attrs.SelectorValues, " "))
-	return stream.Send(&nodeattestorv1.AttestResponse{Response: &nodeattestorv1.AttestResponse_AgentAttributes{AgentAttributes: attrs}})
+	return serverkit.Exchange[*evidence.Evidence]{
+		Name:   PluginName,
+		Logger: p.logger,
+		CheckHello: func(raw []byte) error {
+			_, err := evidence.DecodeHello(raw)
+			return err
+		},
+		Challenge: p.challenge,
+		Timeout:   p.challengeTimeout,
+		Decode:    p.decode,
+		Appraise: func(ch []byte, ev *evidence.Evidence) (*nodeattestorv1.AgentAttributes, error) {
+			return p.appraise(cfg, ch, ev)
+		},
+		DetailedRefusals: cfg.detailedRefusals,
+	}.Run(stream)
 }
 
-// recvWithin receives the challenge response, or gives up after d: a challenge expires.
-func (p *Plugin) recvWithin(stream nodeattestorv1.NodeAttestor_AttestServer, d time.Duration) (*nodeattestorv1.AttestRequest, error) {
-	type result struct {
-		req *nodeattestorv1.AttestRequest
-		err error
-	}
-	c := make(chan result, 1)
-	go func() {
-		r, err := stream.Recv()
-		c <- result{r, err}
-	}()
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case r := <-c:
-		return r.req, r.err
-	case <-t.C:
-		// returning ends the RPC; the pending Recv then returns and the goroutine exits
-		return nil, status.Errorf(codes.DeadlineExceeded, "no challenge response within %s", d)
-	}
-}
-
-// MaxReasonLen bounds a refusal reason in the log and in the gRPC status (recheck R3: a 1 MiB response used to make
-// a 4 MiB log line).
-const MaxReasonLen = 512
-
-func bounded(s string) string {
-	if len(s) <= MaxReasonLen {
-		return s
-	}
-	return strings.ToValidUTF8(s[:MaxReasonLen], "") + fmt.Sprintf("… (%d bytes in all)", len(s))
-}
-
-func refusalRef() string {
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
+// MaxReasonLen bounds a refusal reason in the log and in the gRPC status (serverkit).
+const MaxReasonLen = serverkit.MaxReasonLen
 
 func (p *Plugin) appraise(cfg *configured, ch []byte, ev *evidence.Evidence) (*nodeattestorv1.AgentAttributes, error) {
 	// GPU half first (pkg/gpuattest: no CPU-TEE code), then the SNP half, whose report_data must commit to the
@@ -387,8 +326,11 @@ func (p *Plugin) appraise(cfg *configured, ch []byte, ev *evidence.Evidence) (*n
 	if err != nil {
 		return nil, fmt.Errorf("SNP: %w", err)
 	}
-	if s.Policy.Debug || s.Policy.MigrateMA {
-		return nil, errors.New("SNP guest policy allows debug or a migration agent")
+	if s.Policy.Debug {
+		return nil, fmt.Errorf("SNP guest policy %#x: DEBUG is allowed (the host can read and change the guest)", s.PolicyRaw)
+	}
+	if s.Policy.MigrateMA {
+		return nil, fmt.Errorf("SNP guest policy %#x: MIGRATE_MA is allowed (a migration agent)", s.PolicyRaw)
 	}
 	if s.Vmpl != 0 {
 		return nil, fmt.Errorf("SNP report requested at VMPL %d, want 0", s.Vmpl)
@@ -415,12 +357,7 @@ func (p *Plugin) appraise(cfg *configured, ch []byte, ev *evidence.Evidence) (*n
 				"approved this measurement; whether it names the guest image depends on how it was launched", "measurement", s.Measurement)
 		}
 	}
-	for i, gpu := range g.GPUs {
-		if len(gpu.Appraisal.Uncovered) > 0 {
-			p.logger.Info("GPU measurements accepted with blocks no reference value covers (uncovered_blocks = report)",
-				"report_id", s.ReportID, "gpu", i, "vbios_rim", gpu.Facts.VbiosRimID, "uncovered_blocks", fmt.Sprint(gpu.Appraisal.Uncovered))
-		}
-	}
+	serverkit.LogUncovered(p.logger, g.GPUs, "report_id", s.ReportID)
 	values := append([]string{
 		"snp:measurement:" + s.Measurement,
 		fmt.Sprintf("snp:policy:%#x", s.PolicyRaw),

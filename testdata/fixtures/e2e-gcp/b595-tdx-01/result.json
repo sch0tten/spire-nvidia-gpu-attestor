@@ -1,0 +1,11 @@
+{
+ "time": "2026-12-02T19:19:48.468164774Z",
+ "attestor": "nvidia_gpu_tdx",
+ "mode": "live",
+ "challenge": "6dda017f81cd3cea9888c9547a92df007edc0855d76fb5b7ce33418365f7bee3",
+ "spiffe_id": "spiffe://example.org/spire/agent/nvidia_gpu_tdx/af3a91145df3197196f00512af07c8b8583a760f720785f4f504c5029f97e899",
+ "reattestable": true,
+ "refused": false,
+ "duration": "975ms",
+ "collect_ms": 73
+}

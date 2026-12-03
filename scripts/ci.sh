@@ -12,20 +12,22 @@ OUT=${CI_OUT:-/tmp/ci-out}
 mkdir -p "$OUT"
 step() { printf '\n=== %s  %s\n' "$(date -u +%T)" "$*"; }
 ARCH=$(go env GOARCH)
+LDFLAGS=$(scripts/version-ldflags.sh)
 
 builds() {
-  step "builds ($ARCH host)"
+  step "builds ($ARCH host): $LDFLAGS"
   if [ "$ARCH" = amd64 ]; then
     # the agent half and the probe need cgo (go-nvml); they target linux/amd64 guests
-    CGO_ENABLED=1 GOOS=linux go build -trimpath -o "$OUT/bin/linux-amd64/" ./cmd/...
-    (cd tools/attest-probe && CGO_ENABLED=1 GOOS=linux go build -trimpath -o "$OUT/bin/linux-amd64/attest-probe" .)
+    CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/bin/linux-amd64/" ./cmd/...
+    (cd tools/attest-probe && CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/bin/linux-amd64/attest-probe" .)
   else
     echo "not an amd64 host: the cgo agent build runs separately (make ci does it in a linux/amd64 container)"
   fi
   for a in amd64 arm64; do
-    CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -o "$OUT/bin/linux-$a-static/" ./cmd/server ./cmd/nvgpu-inspect ./cmd/nvgpu-refvals
+    CGO_ENABLED=0 GOOS=linux GOARCH=$a go build -trimpath -ldflags "$LDFLAGS" -o "$OUT/bin/linux-$a-static/" ./cmd/nvidia-gpu-snp-server ./cmd/nvidia-gpu-server ./cmd/nvgpu-inspect ./cmd/nvgpu-refvals ./cmd/nvidia-gpu-tdx-server ./cmd/tdx-collateral
   done
   ls -l "$OUT"/bin/*/
+  "$OUT/bin/linux-$ARCH-static/nvidia-gpu-tdx-server" -version | grep -F "$(cat VERSION) (commit "
 }
 
 step "toolchain"; go version; go env GOOS GOARCH CGO_ENABLED
@@ -63,9 +65,9 @@ step "coverage"
 total=$(go tool cover -func="$OUT/cover.out" | awk '/^total:/ {sub("%","",$3); print $3}')
 echo "total $total% (all packages, incl. cmd/ and the hardware collector)"
 awk -v t="$total" -v m="$MIN_COVERAGE" 'BEGIN { exit !(t+0 >= m+0) }' || { echo "coverage $total% < $MIN_COVERAGE%"; exit 1; }
-go test -count=1 -coverpkg=./pkg/nvgpu,./pkg/refvals,./pkg/gpuattest,./pkg/snp,./pkg/evidence,./internal/server,./internal/agent,./internal/pluginconf \
+go test -count=1 -coverpkg=./pkg/nvgpu,./pkg/refvals,./pkg/gpuattest,./pkg/snp,./pkg/tdx,./pkg/evidence,./internal/server,./internal/agent,./internal/tdxserver,./internal/tdxagent,./internal/gpuserver,./internal/gpuagent,./internal/serverkit,./internal/pluginconf \
   -coverprofile="$OUT/cover-verifier.out" ./... > /dev/null
-echo "verifying code (pkg/ minus the hardware collector, server, agent, pluginconf), all tests: $(go tool cover -func="$OUT/cover-verifier.out" | awk '/^total:/ {print $3}')"
+echo "verifying code (pkg/ minus the hardware collector; the three servers and agents, serverkit, pluginconf), all tests: $(go tool cover -func="$OUT/cover-verifier.out" | awk '/^total:/ {print $3}')"
 step "fuzz smoke (${FUZZTIME:-20s} per target)"
 FUZZTIME=${FUZZTIME:-20s} scripts/fuzz.sh
 step "govulncheck $GOVULNCHECK_VERSION"

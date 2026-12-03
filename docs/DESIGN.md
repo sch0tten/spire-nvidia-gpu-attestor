@@ -1,28 +1,45 @@
-# Design — nvidia_gpu_snp node attestor (milestone 2 + battle-test fixes + measured-boot run, 2026-11-30)
+# Design — nvidia_gpu_snp, nvidia_gpu_tdx and nvidia_gpu node attestors (v0.2.0)
 
-Facts and structure. Status: milestone 2 ran live in SPIRE v1.16.0 (server on one host, agents inside SEV-SNP guests
-on an EPYC 8124P Siena with both RTX PRO 6000 Blackwell boards, alone and together); three of those live attestations
-are end-to-end test fixtures. An independent adversarial review (battle test, same day) found no way past the
-cryptographic checks and eight findings; this version addresses them. It changes the wire format (§2, format 2), which
-then ran live (same day) in a measured-boot SEV-SNP guest whose launch measurement names its kernel, initrd, command
-line and, through the dm-verity root hash on that command line, its root filesystem (§1 "Shown live"); those three
-attestations are the format-2 fixtures (§10).
+Facts and structure. Three SPIRE node attestors share one GPU half (`pkg/gpuattest`: verification, reference values,
+`gpu:*` selectors) and differ in the CPU evidence:
+- `nvidia_gpu_snp`: an AMD SEV-SNP report (§1-§10; v0.1.0, 2026-12-01);
+- `nvidia_gpu`: no CPU TEE, `tee:none` (§11; v0.2.0);
+- `nvidia_gpu_tdx`: an Intel TDX quote (§12; v0.2.0).
+§13 (min-SVN records and NVIDIA's NVDAOD opaque-data layout) applies to all three. Everything §1 says about the GPU
+evidence, reference values, owner enrolment and CC mode holds for all three; §11 and §12 state what their own pass
+proves. The known limits of all three are listed together at the end of §1 ("Limits").
 
-The plugin verifies attestation evidence only: it does not enable confidential computing on any device, change device
+Status: `nvidia_gpu_snp` ran live in SPIRE v1.16.0 (milestone 2, 2026-11-30: agents inside SEV-SNP guests on an EPYC
+8124P Siena with both RTX PRO 6000 Blackwell boards, alone and together). A separate, AI-assisted adversarial review (battle
+test, same day) found no way past the cryptographic checks and eight findings, and a second review (re-check,
+2026-12-01) seven more; v0.1.0 addresses them (docs/REVIEWS.md). The wire format changed for them (§2, format 2), which
+then ran live in a measured-boot SEV-SNP guest whose launch measurement names its kernel, initrd, command line and,
+through the dm-verity root hash on that command line, its root filesystem (§1 "Shown live"). `nvidia_gpu` and
+`nvidia_gpu_tdx` ran live on 2026-12-02 on Google Cloud: two TDX Confidential VMs with an H100 each (§11, §12) and,
+GPU-only, two G4 Confidential VMs with an RTX PRO 6000 Blackwell Server Edition (§11, §13). Recordings of all these runs
+are test fixtures (§10).
+
+The plugins verify attestation evidence only: they do not enable confidential computing on any device, change device
 configuration or bypass any vendor check.
 
 ## 1. What a pass proves, and what it does not
 
-**Proves:**
+This section is about `nvidia_gpu_snp`; its statements about the GPU half hold for all three attestors. `nvidia_gpu`
+proves less (§11), `nvidia_gpu_tdx` the TDX counterpart (§12).
+
+**Proves (`nvidia_gpu_snp`):**
 - An AMD SEV-SNP report that verifies (VCEK → ASK → ARK, AMD's roots), requested at VMPL 0, with debug and migration
   agent off, whose launch measurement is in `allowed_snp_measurements`, and whose launch identity fields (`host_data`,
   ID key and author key digests, family and image ID) are in their allow-lists where the operator set one. All of them
   are selectors (identity fields only when non-zero).
 - Every GPU presented is a genuine NVIDIA device (chain to the pinned NVIDIA Device Identity CA), the report is signed
   by its device key, fresh for this challenge and this trust domain, and its VBIOS + driver measurements equal the
-  reference values: NVIDIA's RIM (`vendor`) or, where NVIDIA publishes no VBIOS RIM, the owner's enrolment (`owner`:
-  the operator's own measurement of their own card). By default every non-zero measured block must be covered by a
-  reference value (`uncovered_blocks = "refuse"`, §4).
+  reference values: NVIDIA's RIM (`vendor`) or, where NVIDIA publishes no VBIOS RIM, the owner's enrolment (`owner`: the
+  operator's own measurement of their own card), and with `owner_values = "supplement"` also the owner's values on top
+  of NVIDIA's (§4). By default every non-zero measured block must be covered by a reference value
+  (`uncovered_blocks = "refuse"`, §4). Where the reference values carry min-SVN records (at least one of NVIDIA's
+  current VBIOS RIMs does), the signed opaque fields they name hold at least those security versions, with NVIDIA's SDK
+  semantics (§13).
 - The GPUs are distinct devices (device-identity certificate serial), so `gpu:count` counts cards, not reports.
 - The SNP report commits to the trust domain, the challenge and the exact bytes of all GPU evidence (§2).
 
@@ -130,8 +147,50 @@ the measurement names.
 - Not NVIDIA-supported configurations (e.g. CC mode on the Max-Q board; NVIDIA supports CC on the Server Edition) are
   the operator's choice; the plugin reports facts and the owner path never replaces NVIDIA's device identity or
   firmware signing.
-- Tested on Blackwell (GB202) evidence only. The Hopper FWID layout follows Trustee's parser; no Hopper evidence has
-  been through this code.
+- GPUs tested on real evidence: Blackwell GB202 (RTX PRO 6000 Server Edition and Max-Q) and Hopper GH100 (H100 SXM5,
+  GCP; §11). Hopper reports carry no chip-info field: the chip comes from the verified device identity certificate,
+  accepted that way for GH100 only. Other chips have not been through this code.
+
+**Limits (all three attestors, v0.2.0).** Every known limit in one list; the details are in the section named.
+- *Roots and revocation.* NVIDIA's, AMD's and Intel's roots are pinned and cannot be configured. No revocation check for
+  NVIDIA device certificates (no OCSP) or AMD (no CRL); Intel's CRLs are checked, as fresh as the last collateral fetch
+  (§12).
+- *Reference values.* Owner values are trust on first use and per board SKU + VBIOS, not per card. Vendor values are as
+  trustworthy as the channel they came over: the RIM's XML signature is not checked (above).
+- *Min-SVN records (§13).* An owner supplement's min-SVN records are checked against NVIDIA's only for a name reused
+  on another field (refused); the SDK's driver/VBIOS conflict rule covers NVIDIA's two RIMs only, and a supplement
+  record on a field NVIDIA's values also set adds a second floor there. Records only add floors, never relax one.
+- *Owner supplements (§4)* never relax a vendor digest or floor, but they do turn an uncovered-block refusal into a
+  pass for the blocks they cover; such a node shows `gpu:coverage:supplemented`. Which driver first emits the NVDAOD layout is known only to lie after 615.71.09 (the lab boards' captures under it are legacy) and at or before 620.70.10.
+- *Binding.* The trust domain and the challenge are bound, not the server instance or the agent's SVID key: a server
+  of the same trust domain that relays a live challenge could obtain the answer. No relay attack was attempted live.
+- *CC mode.* No signed field we can read carries the GPU's CC mode; devtools mode is refused only because its
+  measurements differ from the reference values (above).
+- *Selectors* are sets over all GPUs, and independent allow-lists admit their cross product (above).
+- *GPU parsing.* SPDM header fields are not pinned, identity strings are checked for presence only, the GB20X
+  intermediate is not pinned (above). Tested chips: GB202 and GH100.
+- *`nvidia_gpu_snp`.* A launch measurement names the guest image only for a measured direct boot, and the plugin cannot
+  tell which kind it is given; `host_data` and an ID block do not change that. No SNP TCB floor; `platform_info` and
+  the current/committed TCB are not checked; one offline VCEK per configuration (one chip and TCB, §5). A ban or
+  eviction lasts one guest launch.
+- *`nvidia_gpu_tdx` (§12).* MRTD names the TD firmware only; the boot chain is in RTMR1/RTMR2 and the plugin does not
+  replay the event log. On cloud images RTMR1 can change after the first boot. Real hardware seen: one cloud (GCP), one
+  FMSPC, Google's TDVF and Ubuntu boot chain, H100 only; Blackwell under TDX has not been seen. Quotes must carry their
+  PCK chain; a PCK issued by Intel's processor CA would be refused (go-tdx-guest checks the platform CA's name only).
+  A TD whose kernel turned SEPT #VE off through `TD_CTLS` but whose SEPT_VE_DISABLE attribute is clear is refused,
+  although protected. Collateral is read at Configure only: once a file passes its nextUpdate every TDX attestation is
+  refused until a fresh fetch and a restart. The agent ID names the platform and the GPU set, so a ban covers every TD
+  on that host with those GPUs. No TDX Connect / TDISP. go-tdx-guest is pinned at an untagged commit. MRSERVICETD
+  (format-5 quotes) is neither checked nor a selector; with a non-default `allowed_tcb_statuses`, go-tdx-guest's
+  "relaunch advised" logic (TEE_TCB_SVN2) is skipped; go-tdx-guest checks the TDX module signer only against the TCB
+  info's default module, not the matched module identity. The agent's
+  zero-padding trim and its log of which quote interface answered (configfs-tsm or `/dev/tdx_guest`) are tested on the
+  recorded GCP quotes, not yet on hardware.
+- *`nvidia_gpu` (§11).* A pass says nothing about where the GPUs are, what runs on the CPU side or who can read the
+  data: the host operator can run the agent, relay a genuine card's answer and obtain the identity. On a host without
+  a CPU TEE the GPU needs the driver's CC override.
+- *Platforms.* GCP's G4 Confidential VMs offer plain AMD SEV only (no SNP report device, no TDX), so only `nvidia_gpu`
+  applies there; neither CPU-TEE attestor can run on them.
 
 ## 2. Binding (wire format 2: one challenge, one trust domain)
 
@@ -152,6 +211,10 @@ recordings and is never accepted by the plugin.
 
 ## 3. Selectors (type `nvidia_gpu_snp`; small and not positional)
 
+The `gpu:*` rows hold for all three attestors; `nvidia_gpu` adds `tee:none` (§11), `nvidia_gpu_tdx` its `tdx:*`
+selectors (§12).
+
+
 | selector | meaning |
 |---|---|
 | `snp:measurement:<hex>` | SNP launch measurement (see §1: firmware only unless measured direct boot) |
@@ -163,9 +226,12 @@ recordings and is never accepted by the plugin.
 | `gpu:arch:<blackwell\|hopper>` | from the signed chip info |
 | `gpu:endorser:<vendor\|owner>` | who supplied the VBIOS reference value (one per distinct value present) |
 | `gpu:endorsers:<owner\|vendor\|owner+vendor>` | the exact set: SPIRE matches entries by subset, so `gpu:endorser:vendor` alone also matches a node that also has an owner-endorsed card |
-| `gpu:coverage:<full\|partial>` | full: every non-zero measured block of every GPU is covered by a reference value; partial only with `uncovered_blocks = "report"` |
+| `gpu:coverage:<full\|supplemented\|partial>` | full: every non-zero measured block of every GPU is covered by a chosen reference value (vendor driver value and the VBIOS value §4 chooses); supplemented: every one is covered, some only by an owner supplement (only with `owner_values = "supplement"`, §4); partial: some are covered by nothing (only with `uncovered_blocks = "report"`). Node-wide the worst GPU counts (partial, then supplemented) |
+| `gpu:owner_supplement:<VBIOS RIM id>` | the owner value `owner/nvidia/rim/<id>` was checked on top of NVIDIA's VBIOS value for every GPU with that VBIOS (only with `owner_values = "supplement"`; one per distinct id) |
 | `gpu:vbios_rim:<id>` / `gpu:driver_rim:<id>` | NVIDIA RIM ids, derived from signed fields |
 | `gpu:vbios:<version>` | VBIOS version |
+| `gpu:device:<serial>` | one per card: its device identity (the subject serial of the NVIDIA-signed device identity certificate, upper-case hex), as `allowed_gpu_devices` (§11) spells it. All three attestors emit it (new for `nvidia_gpu_snp` in v0.2.0) |
+| `gpu:svn:<name>:<value>` | the runtime value of a min-SVN field, for each record with `includeInResult` (e.g. `gpu:svn:FSP_UCODE_MIN_SVN:<n>`); one per distinct value on the node; the floor itself is enforced by the record (§13) |
 
 Agent ID: `spiffe://<td>/spire/agent/nvidia_gpu_snp/<SNP report_id>` (per guest launch); `can_reattest = true`
 (decision 1, §8). Renewal re-attests with fresh evidence (seen live: every ~56 s with `agent_ttl = 2m`).
@@ -176,7 +242,7 @@ it):
 spire-server entry create -node \
   -spiffeID spiffe://example.org/node/cc-gpu \
   -selector nvidia_gpu_snp:snp:measurement:<measured-boot launch measurement> \
-  -selector nvidia_gpu_snp:snp:id_key_digest:<your ID key digest> \
+  -selector nvidia_gpu_snp:snp:id_key_digest:<ID key digest> \
   -selector nvidia_gpu_snp:gpu:endorsers:owner \
   -selector nvidia_gpu_snp:gpu:coverage:full \
   -selector nvidia_gpu_snp:gpu:count:1
@@ -196,12 +262,34 @@ The plugin ships no reference values. Vendor values are NVIDIA's: the operator f
 (`nvgpu-refvals fetch`; the repository and its tests contain no RIM content, offline tests use synthetic values built
 from the fixtures' own measurements). Owner values are the operator's own enrolment (`nvgpu-refvals enroll`, from a
 capture that verifies). Layout:
-`{"nvidia/rim/<id>" | "owner/nvidia/rim/<id>": {"<SPDM block>": ["<sha384 hex>", …]}}`, block = RIM payload index + 1.
-Files are strict: an id or block given twice, malformed indexes or digests are errors; `FromRIM` accepts only
-`type="Measurement"` resources with `active="True"|"False"` and a matching `sha256`.
+`{"nvidia/rim/<id>" | "owner/nvidia/rim/<id>": {"<SPDM block>": ["<sha384 hex>", …]}}`, block = RIM payload index + 1,
+and optionally, next to the blocks, `"min_svn": [{"type_id": <field>, "name": "<name>", "min_svn": <n>,
+"include_in_result": <bool>}]` (§13; a file without it loads exactly as before, a reader without §13 refuses one with
+it). Files are strict: an id, block or key given twice, malformed indexes, digests or records are errors;
+`ConvertRIM` accepts only `type="Measurement"` resources with `active="True"|"False"` and a matching `sha256`, and
+turns opaque-data resources (index ≥ 0x1000) into min-SVN records (§13).
 
 Rules: driver values are vendor-only; for the VBIOS a usable vendor value always wins; an empty value never counts;
-every block of the chosen values must match. Non-zero measured blocks that no chosen value covers (the Max-Q's blocks
+every block of the chosen values must match, and every min-SVN record of the chosen values must hold (§13). By default
+(`owner_values = "fallback"`) an owner value for a VBIOS is ignored while a usable vendor value for the same RIM id
+exists, exactly as before v0.2.0. **Owner supplements (`owner_values = "supplement"`, opt-in, v0.2.0)** add an owner
+value's checks to NVIDIA's: where a usable vendor VBIOS value exists, a usable owner value for the same RIM id is
+checked as well. Every block it lists must match (where it and a vendor value cover the same block, both must match),
+blocks only it covers count as covered, and its min-SVN records apply next to the vendor values' (they can only add
+floors; a record that reuses the name of one of NVIDIA's records for another field is refused, because `gpu:svn`
+selectors are keyed by name). It never relaxes a vendor digest or a vendor min-SVN floor: it can only add checks.
+Because it can add coverage for blocks NVIDIA's values leave uncovered, it turns an `uncovered_blocks = "refuse"`
+refusal into a pass for exactly those blocks, which is the feature's purpose; every other refusal by NVIDIA's values
+stands. An owner value that exists but is unusable (no block, or a block without a digest) refuses the GPU; owner
+driver values stay unused. The node shows it: `gpu:endorser:vendor`
+(NVIDIA's VBIOS value is still the one chosen), `gpu:owner_supplement:<VBIOS RIM id>`, and `gpu:coverage:supplemented`
+when some block is covered only by the owner value, so an entry written for `gpu:coverage:full` never matches a node
+whose coverage relies on the owner. The case it is for: the H100's block 10, which NVIDIA's RIMs for VBIOS
+96.00.db.00.02 leave uncovered (§11); `nvgpu-refvals enroll -blocks 10 -rv <NVIDIA's values> <capture>` makes that
+owner value and says which blocks it adds (tested on the real GCP recordings with synthetic vendor values that leave
+block 10 out: `internal/crosscheck`, `pkg/refvals`, `pkg/gpuattest`). To accept a card NVIDIA's value refuses, leave
+that value out (the owner value is then the VBIOS value, `gpu:endorser:owner`). Non-zero measured blocks that no chosen
+value (or owner supplement) covers (the Max-Q's blocks
 16 and 44 against the 19-block VBIOS enrolment and NVIDIA's driver value) are **refused** by default; with
 `uncovered_blocks = "report"` they are accepted, logged at Info on every attestation and the node gets
 `gpu:coverage:partial`. `nvgpu-refvals enroll -rv <vendor.json>` enrols them with the VBIOS value (decision 7).
@@ -231,7 +319,9 @@ and `gpu:endorser:owner` can both be present), never `gpu0`/`gpu1` positions, un
 - The combinatorial problem: {SNP, TDX, TPM, AWS, GCP, Azure, k8s PSAT…} × {no GPU, NVIDIA GPU, other accelerators}
   → one bespoke attestor per pair.
 - This code is split for that: `pkg/gpuattest` (GPU evidence + challenge → facts + selectors) depends on no CPU-TEE
-  code; `pkg/snp` and the binding are separate. The plugin stays SNP+GPU combined until SPIRE has stacking.
+  code; `pkg/snp`, `pkg/tdx` and the bindings are separate. Until SPIRE has stacking, each CPU TEE gets its own
+  combined attestor (`nvidia_gpu_snp`, `nvidia_gpu_tdx`, §12) and the GPU check without a CPU TEE is one of its own
+  (`nvidia_gpu`, §11).
 - Assurance ladder: L1 node only; L2 + GPU CC without a
   CPU TEE; L3 SNP + GPU CC; L4 the same, gated: CPU and GPU evidence bound to one challenge before any key or identity
   is released. A pass of this plugin is L3 plus the binding; whether it is L4 depends on whether the measurement pins
@@ -259,7 +349,7 @@ and `gpu:endorser:owner` can both be present), never `gpu0`/`gpu1` positions, un
    no recover() catches), and within that size a panic inside hcl comes back as a configuration error; Validate shares
    Configure's checks and loads every file named.
 5. **`gpu:endorsers` exact set** next to the per-value `gpu:endorser`, and **one device once** (device-identity serial).
-6. Working name `spire-nvidia-gpu-attestor`.
+6. Repository name `spire-nvidia-gpu-attestor` (published 2026-12-01 as v0.1.0).
 7. **`uncovered_blocks = "refuse"` by default.** A measured component nobody appraised is the thing attestation is
    meant to rule out, so the safe default refuses it; the cost is that an owner enrolment must include every non-zero
    block the vendor values do not cover (`nvgpu-refvals enroll -rv` does), and on the Max-Q block 44 follows the driver
@@ -267,13 +357,14 @@ and `gpu:endorser:owner` can both be present), never `gpu0`/`gpu1` positions, un
    `gpu:coverage:partial`, so entries can still require `gpu:coverage:full`.
 8. **Terse refusals by default.** The attesting caller is unauthenticated; the reason (which measurement, block or RIM
    id failed) would let anyone with one genuine device enumerate the server's policy. The agent gets a reference, the
-   server logs the reason under it; `detailed_refusals = true` restores the reasons (lab use). Malformed input keeps its
-   detail (it describes the public wire format).
+   server logs the reason under it; `detailed_refusals = true` restores the reasons. That setting is a debugging aid:
+   the reasons can name server-side facts, e.g. a TDX refusal names the collateral file path and the loaded FMSPCs.
+   Malformed input keeps its detail (it describes the public wire format).
 9. **Wire format 2 before the first release.** Binding the trust domain changes the derivation; doing it before
    anything is published means no deployed agent speaks format 1. The M2 recordings are format 1 (§10).
 10. **Challenges expire after a minute** (`DefaultChallengeTimeout`; not a setting until someone needs one).
 
-## 9. Operational findings (M2 live test, 2026-11-30)
+## 9. Operational findings (M2 live test 2026-11-30, measured-boot run, GCP runs 2026-12-02)
 
 - In a container, the server needs a writable `/tmp`: go-plugin opens the plugin's unix socket there (root with all
   capabilities dropped cannot write the image's `/tmp`).
@@ -288,6 +379,12 @@ Measured-boot run (same day, format 2, `e2e-v2`): probe attestations 71 ms media
 collecting) and 140 ms for two (119 ms collecting); a real agent from unit start to node SVID ~210 ms (memory key
 manager, fresh each time); from guest resume to node SVID ~30 s (boot, driver, CC ready state); renewal re-attests every
 ~55 s with `agent_ttl = 2m`.
+
+GCP runs (2026-12-02, SPIRE server and agent on the VM). With the rate limit on, back-to-back attestations took about
+925 ms each, as above. With it off (`ratelimit { attestation = false }`, n = 20 per case), median probe attestation:
+H100 VMs, GPU-only 46 ms (34 ms collecting) and TDX + GPU 86 ms (72 ms collecting), the same on both cards, both
+drivers and in every phase, server-side verification about 12-14 ms; G4 Blackwell, GPU-only 37 ms (30 ms collecting)
+with driver 595.91.07 and 32 ms with 620.70.10.
 
 ## 10. Fixtures and wire formats
 
@@ -305,3 +402,394 @@ and everything else production, and they remain the record of the firmware-only 
 minutes apart on 2026-12-01: `maxq-on-01` with GPU CC mode on (attested) and `maxq-devtools-01` in devtools mode
 (refused; the server's reason is in `refusal.txt`). `TestCCMode*` replay them and pin what tells the two modes apart
 (§1). CC off has no capture: no evidence was produced.
+`testdata/fixtures/e2e-gcp` holds the GPU-only and TDX attestations recorded live on GCP TDX VMs with an H100
+(2026-12-02, §11 and §12), with the TDX server's policy (`server.conf`), and `testdata/fixtures/intel` Intel's
+collateral for their platform family. `testdata/fixtures/gpu/g4-se-c01` and `g4-se-ready-c01` are a Blackwell Server
+Edition's captures from a GCP G4 VM, before and after the ready state was set (§11, §13); `gpu/g4-se-drv595-c01` and
+`gpu/g4-se-drv620-c01` another card of that model under drivers 595.91.07 and 620.70.10, the second the first real
+NVDAOD report (§13). `testdata/fixtures/README.md` describes every set and why device identifiers are published
+unmasked.
+
+## 11. GPU-only attestor `nvidia_gpu` (no CPU TEE)
+
+A second node attestor in the same repository (`cmd/nvidia-gpu-server`, `cmd/nvidia-gpu-agent`; `internal/gpuserver`,
+`internal/gpuagent`; wire format in `pkg/evidence/gpuonly.go`) for nodes whose CPU side is not attested: a plain
+server, a rented container, a VM without SEV-SNP or TDX. It runs the same GPU half as `nvidia_gpu_snp`
+(`pkg/gpuattest`: chain, signature, nonce, FWID, appraisal, one device once) and nothing else. It is a separate
+attestor, with its own selector type, so that no registration entry written for `nvidia_gpu_snp` can match a node
+that proved less, and every node it admits carries `tee:none`.
+
+**Wire format (GPU-only, version 1).** Hello `{version: 1, tee: "none"}`; challenge N (32 bytes); response
+`{version: 1, gpus: [...]}`, every report requested with nonce `GPUNonce(TD, N)` (§2, the same derivation as format
+2). Strict keys: `snp_report` is not one, so an `nvidia_gpu_snp` or `nvidia_gpu_tdx` agent is refused at its first
+message, and the SNP and TDX servers refuse this hello. Every such refusal names the server and what the agent speaks,
+e.g. `this is an nvidia_gpu_tdx server; the agent speaks nvidia_gpu (GPU-only, tee none) (…)`; the SNP and TDX agents
+share the hello, so between them it is the challenge response that tells (all nine agent/server pairs:
+`internal/crosscheck`). Sharing the nonce derivation is safe because each server's challenge is fresh and random;
+it also lets the tests replay the GPU halves of the real e2e-v2 recordings.
+
+**A pass proves:**
+- every GPU presented is a genuine NVIDIA device (chain to the pinned NVIDIA Device Identity CA) of the chip the signed
+  report names, the report is signed by its device key and is fresh for this challenge and trust domain;
+- its measurements equal the reference values: the VBIOS (NVIDIA's RIM or the owner's enrolment) and the blocks
+  NVIDIA's driver RIM covers, i.e. what the GPU measured of the firmware the driver loaded into it for that driver
+  release. That is a statement about the GPU's firmware, not about the kernel module or any other code on the CPU;
+- the GPUs are distinct cards (device-identity serial), each named by a `gpu:device:<serial>` selector, and with
+  `allowed_gpu_devices` limited to a known set.
+
+**A pass does not prove** (beyond §1's GPU limits, which all apply):
+- *where the GPUs are.* The report carries no platform identity. Whoever controls the machine that presents the
+  evidence (the host operator) can run the agent, relay the answer of a genuine card that is somewhere else, and
+  receive the identity; the workload may run on other hardware. A shorter agent SVID TTL makes the node re-attest more
+  often (`can_reattest`), which narrows the window but does not close it;
+- *anything about the software on the CPU side*: the kernel, the NVIDIA kernel module, CUDA, the workload. Without a CPU
+  TEE, nothing vouches for them;
+- *confidentiality*: the host can read the node's memory and the data the GPU receives. **Do not release data or keys
+  to an `nvidia_gpu` identity that the host operator must not have.** The plugin logs this at every Configure and
+  returns it from Validate;
+- *the CC mode itself* (§1): the plugin reads no mode field. Evidence exists only with the GPU in CC mode (CC off gave
+  none on the Max-Q, §1); on the H100 it did not need the CC ready state (below); devtools mode is refused by the
+  reference values. On a host without a CPU TEE the
+  GPU in CC mode needs the driver's override (the lab ran it in a plain KVM guest on a Xeon with
+  `RmConfidentialCompute=0x1`, fixture `gpu/maxq-xeon-c09`), and the bounce-buffer cost of CC mode applies.
+
+**Agent ID** = first 16 bytes of SHA-256 over the sorted device identities (domain-separated, length-prefixed): it
+names the set of cards. There is no launch or platform identity to name instead, so the same cards attest as the same
+agent wherever they are presented from, and `spire-server agent ban` bans that card set.
+
+**What it is for:** (1) hardware provenance where the host cooperates (a rented GPU is the model and firmware the
+listing claims, and was attested during the run); (2) firmware compliance and drift detection on an owned fleet where
+the host is trusted (an unexpected VBIOS or a driver firmware without a vendor value is refused); (3) per-card identity
+for scheduling and inventory. Not for: gating secrets against the host operator; that needs `nvidia_gpu_snp` or `nvidia_gpu_tdx`
+(§12) with an image its measurements name.
+
+**Configuration:** `reference_values` (required), `min_gpus`, `allowed_gpu_devices` (optional; present but empty is an
+error), `uncovered_blocks`, `owner_values`, `detailed_refusals`, with the same semantics as §4 and §8.
+
+**Tested:** the GPU halves of the three e2e-v2 recordings (Max-Q, Server Edition, both boards) attest through the
+production plugin with only the recorded challenge and clock hooked, and give the same `gpu:*` selectors the live
+`nvidia_gpu_snp` server gave, plus `tee:none` and one `gpu:device` each; replay to a new challenge, another trust
+domain, missing owner values, a device outside `allowed_gpu_devices`, one card twice, too few GPUs, SNP-format evidence
+and the SNP hello are refused (`internal/gpuserver`).
+
+**Tested on real hardware (2026-12-02, GCP TDX + H100).** Run live on two GCP `a3-highgpu-1g` Confidential VMs (Intel
+TDX, one H100 SXM5 80 GB each, GPU CC mode on, VBIOS 96.00.db.00.02, drivers 580.178.04 and 595.91.07; the GPU-only
+attestor does not use the TDX side), SPIRE 1.16.0 server and agent on the VM, NVIDIA's RIMs as vendor values. Both cards
+attested with `tee:none`, their `gpu:device:<serial>`, `gpu:arch:hopper` and `gpu:endorser:vendor`, as
+`gpu:coverage:partial`: NVIDIA's RIMs for this VBIOS and driver cover no value for measurement block 10, so the run
+used `uncovered_blocks = "report"`; under the default the card is refused until its owner enrols that block. Refused
+live: replay to a new challenge, another trust domain, a card outside `allowed_gpu_devices`, no driver RIM, the
+uncovered block under the default, TDX-format evidence. One recording per card (`testdata/fixtures/e2e-gcp/*-gpu-01`)
+replays byte for byte with the recorded challenge and clock (`internal/gpuserver/gcp_test.go`) to the live agent ID
+and selectors, except `gpu:coverage`: the tests use synthetic Hopper vendor values (`internal/testrefs`) that cover
+every block. Hopper reports carry no chip-info field (35): the chip comes from the verified device identity
+certificate (`GH100 A01 GSP BROM`, accepted for GH100 only) and Hopper driver RIM ids are `NV_GPU_DRIVER_GH100_<version>`
+(`pkg/nvgpu`, tested on both cards' captures).
+- **CC ready state (H100; Blackwell since §13).** With CC on and the ready state **not** set (fresh boot,
+  `nvidia-smi conf-compute`: not-ready), NVML returned the attestation report and certificate chain and both attestors
+  attested; the measurements were identical before and after setting the ready state, and after a reboot (not-ready
+  again). Nothing in the evidence shows the ready state. Blackwell too, since the GCP G4 run (§13): the RTX PRO 6000
+  Server Edition there gave evidence with the ready state not set, and its measurements and signed opaque data were
+  identical 33 s later with it set (fixtures `gpu/g4-se-c01`, `gpu/g4-se-ready-c01`; `pkg/nvgpu`).
+
+## 12. TDX (`nvidia_gpu_tdx`, 2026-12-02; run live on GCP TDX + H100)
+
+A second node attestor with the same model, for an Intel TDX guest (TD) with NVIDIA GPUs in CC mode: the CPU half is a
+TDX quote instead of an SEV-SNP report. Separate binaries (`nvidia-gpu-tdx-server`, `nvidia-gpu-tdx-agent`), separate
+code (`pkg/tdx`, `pkg/evidence/tdx.go`, `pkg/collector/tdxcollector`, `internal/tdxserver`, `internal/tdxagent`,
+`cmd/tdx-*`); the GPU half (`pkg/gpuattest`, `pkg/nvgpu`, `pkg/refvals`) is used unchanged, so everything §1 says about
+the GPU evidence, reference values, owner enrolment and CC mode holds here as written. It ran live on two GCP TDX
+Confidential VMs with an H100 ("Tested on real hardware" below); what real evidence cannot show (other TCB statuses,
+revoked certificates, DEBUG or MIGRATABLE TDs) is tested on a synthetic Intel-shaped PKI.
+
+**Binding (wire format 2, TDX variant).** Same hello, challenge (32 bytes, one minute) and GPU nonce as §2; the
+quote's 64-byte report_data is
+`SHA-512("spire-nvidia-gpu-attestor/v2/tdx-report-data" ‖ LV(TD) ‖ LV(N) ‖ SHA-512(∀ GPU: LV(report) ‖ LV(chain)))`,
+the SNP construction with its own domain string, so a value made for one TEE is never valid for the other. Evidence
+`{version, tdx_quote, gpus}`, decoded as strictly as the SNP evidence (exact keys, each once, quote 1020 bytes to
+32 KiB). The quote's own fields give its length (header, body, signed-data size); bytes after it are signed by nobody:
+zero padding there is accepted (the GCP VMs returned 4,935- and 4,939-byte quotes in 8,000 bytes; the v0.2.0 agent
+removes such padding and logs at debug level whether configfs-tsm or `/dev/tdx_guest` answered, which is tested on the
+recorded quotes but has not yet run on hardware) and any non-zero byte is refused
+(go-tdx-guest's sample quote, which carries 39 bytes of test text there, is refused as shipped); SNP evidence at the TDX server, and TDX evidence at the SNP server, are refused as the other attestor's
+(`this is an nvidia_gpu_tdx server; the agent speaks nvidia_gpu_snp (an SEV-SNP report) (…)`, §11). The server
+appraises the GPUs first, then the quote.
+
+**Proves:**
+- A TDX quote (format 4 or 5) whose signature verifies with the attestation key, which the quoting enclave's report
+  binds; that report is signed by the PCK certificate the quote carries, which chains to the pinned Intel SGX Root CA
+  (SHA-256 `44a0196b…74d3`, embedded) and is on neither the PCK CRL nor the root CA CRL (go-tdx-guest `verify`).
+- Intel's collateral for the platform family (TCB info, QE identity, both CRLs) is Intel-signed and current at the
+  attestation time, the PCK certificate's FMSPC and PCEID match the TCB info, the TDX module's signer and attributes
+  match its TDX module identity, and the quoting enclave matches the QE identity (go-tdx-guest `verify`).
+- The TCB levels that apply all have an accepted status: the platform's (CPU SVNs, PCE SVN, TDX TCB SVNs), the TDX
+  module's (when the quote names a module identity) and the quoting enclave's. Default **UpToDate only**, which
+  go-tdx-guest also enforces; `allowed_tcb_statuses` may add `SWHardeningNeeded`, `ConfigurationNeeded`,
+  `ConfigurationAndSWHardeningNeeded`, `OutOfDate`, `OutOfDateConfigurationNeeded` (warned at Configure; `Revoked`
+  never; the list must include UpToDate). The plugin then matches the levels itself (same rules as go-tdx-guest) and
+  cross-checks the result against go-tdx-guest's `SupportedTcbLevelsFromCollateral`; a disagreement refuses. The
+  statuses and advisory IDs are logged when not UpToDate; the statuses are selectors, so an entry can still require
+  UpToDate.
+- TD attributes: DEBUG clear (a debug TD's memory and state are open to the host), MIGRATABLE clear (a migration TD
+  could move the TD's state elsewhere), SEPT_VE_DISABLE set (otherwise the host can make private-memory accesses raise
+  #VE in the guest, an injection path the guest kernel must handle); PKS and PERFMON may be set (selector
+  `tdx:td_attributes`); any other bit is refused (go-tdx-guest `validate`, fixed-0 mask). XFAM within go-tdx-guest's
+  fixed masks (0x3 set, nothing outside 0x6DBE7). There is no knob for DEBUG, MIGRATABLE or SEPT_VE_DISABLE (decided
+  for v0.2.0). What Linux does with the attribute clear depends on the TDX module (`arch/x86/coco/tdx/tdx.c`,
+  `disable_sept_ve()`): on a module without `TDCS_CONFIG_FLEXIBLE_PENDING_VE` a non-debug TD panics at boot ("SEPT #VE
+  has to be disabled"); on a module that offers it, the kernel sets `TD_CTLS.PENDING_VE_DISABLE` itself (unless the TD
+  is a debug TD) and boots. `TD_CTLS` is not in the quote, so such a TD, protected but with the attribute clear, is
+  refused; a knob to accept it would rest on the operator's word, not on evidence, and is not added until such a
+  platform is seen. The GCP TDs had SEPT_VE_DISABLE set.
+- report_data equals the binding value: the quote commits to the trust domain, the challenge and the exact GPU bytes.
+- MRTD is in `allowed_mrtds` (required; `allow_any_mrtd = true` is warned), and RTMR0-3, MRCONFIGID, MROWNER and
+  MROWNERCONFIG are in their allow-lists where the operator set one.
+
+**What MRTD and the RTMRs identify.** MRTD is the TDX module's measurement of the TD's initial memory: the virtual
+firmware (TDVF/OVMF) and the data the host loads with it. It does not cover the kernel. The guest kernel, initrd and
+command line reach the evidence only through the run-time registers, which the firmware extends when it measures the
+boot (TDVF maps TPM PCRs onto them: PCR 1 and 7 → RTMR0, firmware configuration and Secure Boot state; PCR 2-6 →
+RTMR1, boot loader and kernel images; PCR 8-15 → RTMR2, command line and initrd as the boot loader or EFI stub measures
+them; RTMR3 is left to the guest). So the analogue of SNP's measured direct boot is: pin MRTD **and** RTMR0-2 to values
+predicted (or recorded once) for an image whose root filesystem is integrity-protected from the measured command line
+(dm-verity root hash), with the same rules as §1 "Shown live" (trust bundle and server address inside the image, no
+key in the image, no host-controlled input path, no login except whom the image names). Which component lands in
+which RTMR depends on the firmware build and the boot path. On the GCP Ubuntu images (CCEL event log, 2026-12-02):
+RTMR0 holds the firmware configuration and the UEFI variables (Secure Boot keys, `SbatLevel`, `Boot####`, `BootOrder`);
+RTMR1 the disk's GPT and the EFI applications started (shim, GRUB); RTMR2 GRUB's configuration and environment files,
+every GRUB command, the kernel image and the kernel command line (no initrd was loaded on these boots); RTMR3 stays
+zero. Their root filesystem is not integrity-protected from the command line (`root=PARTUUID=…`, no dm-verity), so
+there the RTMRs name the boot chain, not the root filesystem's content.
+- An RTMR can only be extended: code running later can change it but not set it to a chosen value, so a pinned value
+  means the measured sequence happened and nothing extended the register afterwards. It says nothing about unmeasured
+  code that ran after the last measured step: that is why the root filesystem must be integrity-protected.
+- **The plugin does not replay the event log** (CCEL). The agent does not send it; the server compares final RTMR
+  values only. Policies over individual events (e.g. "any kernel signed by X") are not possible.
+- MRCONFIGID, MROWNER and MROWNERCONFIG are set by whoever creates the TD (the host), like SNP's `host_data`: launch
+  inputs that identify an image only if measured guest code checks them. They are selectors when non-zero; their
+  allow-lists refuse an all-zero entry.
+- Configure says, whatever is pinned, that MRTD names the firmware only, and adds when RTMR1 and RTMR2 are not both
+  pinned.
+
+**Agent ID (decision for TDX).** `spiffe://<td>/spire/agent/nvidia_gpu_tdx/<hex SHA-256("…/v2/tdx-agent-id" ‖
+LV(PPID) ‖ LV(each GPU device identity, sorted))>`, `can_reattest = true` (as decision 1). The PPID comes from the
+Intel-signed PCK certificate (per platform), the device identities from the NVIDIA-signed chains (per card). TDX has
+no hardware-made per-launch identifier like SNP's report_id; an ID from report_data would be chosen by the guest, one
+from MRCONFIGID by the host. So the TDX agent ID names "these GPUs in a TD on this platform": stable across renewals
+and relaunches, different for another host or another GPU set. Consequences, which differ from decision 1 (§8):
+- `spire-server agent ban` on that ID refuses every later TD on that host with those GPUs, relaunches included,
+  whatever image it runs; `evict` lets the next attestation in. Banning one launch is not possible; to exclude an image,
+  change the allow-lists.
+- Two TDs cannot hold the same passthrough GPU at once, so concurrently running agents do not collide; one TD after
+  another with the same GPUs gets the same ID (the later attestation supersedes, as a second attestation within one SNP
+  launch does).
+- The PPID is a platform identifier. The SPIFFE ID carries only the hash, but since the same platform and GPUs always
+  give the same ID, it links every launch on that host (the SNP ID does not).
+Kept for v0.2.0 (reviewed): a per-launch ID would need guest-chosen or host-chosen input; the ban semantics are under "Does not prove / limits (TDX)".
+
+**Collateral and freshness.** The server never calls Intel. The operator runs `tdx-collateral fetch` (per FMSPC, or
+`-quote` to read FMSPC and CA from a capture) and lists the files in `intel_collateral`; they are checked when loaded
+(issuer chains to the pinned root, URLs, document types, FMSPC, one file per FMSPC), and each Intel-signed document
+(TCB info, QE identity) must be exactly `{"tcbInfo" | "enclaveIdentity": …, "signature": …}` with no key repeated
+anywhere, also across case. Intel's signature covers the raw value under that exact key, while go-tdx-guest and this
+plugin decode the body with encoding/json, which matches keys case-insensitively and lets the last one win: without the
+shape check, a second, unsigned `"TcbInfo"` or `"EnclaveIdentity"` would pass the signature check and be the copy every
+policy decision reads (v0.2.0 review H1, docs/REVIEWS.md; the same parse differential is in go-tdx-guest's `verify`
+package). go-tdx-guest checks each
+document's nextUpdate at every attestation, so stale collateral **fails closed**: every TDX attestation is refused
+until fresh collateral is fetched and the server restarted. The plugin checks the four nextUpdate dates itself first,
+so the refusal says what to do: `Intel collateral for FMSPC <fmspc> is not current: <document> was due <time> (<file>);
+fetch it again (tdx-collateral fetch) and restart the SPIRE server`. Configure warns when a file is past its nextUpdate
+or within 7 days of it; `tdx-collateral check` says when each file stops being current. **No reload (decided for
+v0.2.0):** the files are read at Configure only; reloading on a timer or on file change was left out as a moving part
+in a security path, and the expiry is visible in advance. **Refresh procedure** (before the date `check` prints; the
+TCB info and QE identity are current for about a month after Intel issues them):
+`tdx-collateral fetch -fmspc <fmspc> -o <file>.new` (or `-quote <a quote of the platform>`), `tdx-collateral check
+<file>.new`, `mv <file>.new <file>` (the path in `intel_collateral`), restart the SPIRE server; `spire-server
+validate` with the new file before the restart shows the same checks. Revocation is
+therefore as fresh as the last fetch: a PCK revoked after it is accepted until the next fetch, and a TCB recovery that
+makes a platform OutOfDate takes effect at the next fetch. Platforms of another FMSPC need their own file.
+
+**Does not prove / limits (TDX):**
+- Roots stay with the vendors: Intel's SGX Root CA is embedded and cannot be configured, as NVIDIA's and AMD's.
+- Real hardware: one cloud (GCP), one platform family (FMSPC 00806f050000, platform CA), Google's TDVF and the Ubuntu
+  boot chain, Hopper GPUs only. Other providers' firmware, FMSPCs and boot chains, and Blackwell under TDX, have not
+  been seen. go-tdx-guest's Intel sample quote (SPR E4 platform, 2023) verifies through signatures, chain, CRLs and
+  collateral but reaches no TCB level of the sample TCB info and has SEPT_VE_DISABLE clear; the real GCP quotes pass
+  end to end.
+- Quotes must carry their PCK certificate chain (certification data type 6 wrapping the PCK chain), as quotes from a
+  host QGS with Intel's DCAP stack do; quotes with only an encrypted PPID (PCCS lookup) are not supported. go-tdx-guest
+  checks the PCK intermediate for the platform CA's name only, so a PCK issued by the processor CA would be refused
+  (upstream gap).
+- No TDX Connect / TDISP: the GPU is a passthrough device whose evidence the guest relays, exactly as with SNP. With
+  TDX Connect the TD could accept the device into its trust boundary with a platform-verified binding (TDISP, IDE link
+  encryption), which could change the "GPU evidence says nothing about the platform" limit of §1; nothing of it is
+  implemented or tested here.
+- The same-trust-domain relay of §1 applies unchanged.
+- TD 1.5 and module details (v0.2.0 review I1): MRSERVICETD, which format-5 quotes carry (the measurements of service
+  TDs bound to this TD), is neither checked nor a selector (the GCP quotes are format 4). With an
+  `allowed_tcb_statuses` other than the default, go-tdx-guest's strict TCB check is off, and with it its TEE_TCB_SVN2
+  "relaunch advised" logic; the plugin's own level matching does not consider TEE_TCB_SVN2. go-tdx-guest compares the
+  TDX module's signer (MRSIGNERSEAM) and attributes with the TCB info's default `tdxModule` only, not with the matched
+  `tdxModuleIdentities` entry (in Intel's TCB info both are Intel's signer).
+- `spire-server agent ban` / `evict` (the TDX counterpart of §1's SNP item): the agent ID names the platform (PPID) and
+  the exact set of GPU device identities, not a launch. A ban therefore refuses every later attestation from any TD on
+  that host with exactly those GPUs, relaunches and other images included, until the agent is evicted; a TD on the same
+  host with another GPU set (one card more or less), or the same cards on another host, has another agent ID and is not
+  banned. `evict` removes the agent and the next attestation is a new one. Every renewal re-attests with fresh evidence
+  (`can_reattest`), so a TD whose measurements, TCB status or GPU appraisal no longer pass loses its identity at its
+  next renewal. To exclude an image, change the allow-lists (MRTD, RTMRs); to exclude a card, its reference values.
+- go-tdx-guest is pinned at an untagged main commit (`v0.3.2-0.20261126170015-6df265d7c30a`, 2026-11-26) because the
+  latest release (v0.3.1) cannot accept a status other than UpToDate, has no level-matching helper and no format-5
+  quotes (checked again 2026-12-02: no newer tag, main unchanged; `go.mod` says so next to the requirement). It moves go-configfs-tsm from v0.2.2 to v0.3.2 in the module graph: the SNP agent links it through
+  go-sev-guest's client but takes its report through the `/dev/sev-guest` ioctl, as before; the SNP binaries link no
+  go-tdx-guest package.
+- go-tdx-guest's `verify` and `client` packages point google/logger at the process's standard output in their `init`.
+  go-plugin (v1.4.0) reads a plugin's original standard output only for the handshake and discards the rest, so
+  go-tdx-guest's own log lines never reach the SPIRE log; the plugin's refusal reasons, which carry go-tdx-guest's
+  errors, do.
+
+**Tested (offline).** `pkg/tdx` on go-tdx-guest's Intel-signed sample (`testing/testdata`: `tdx_prod_quote_SPR_E4.dat`
+with the TCB info, QE identity and CRLs that `testing.TestGetter` serves): signatures, chain, CRLs and collateral pass;
+a body bit flip and expired collateral are refused. On the synthetic PKI (`internal/tdxtest`, labelled synthetic,
+Intel's names with our keys, refused under the pinned root): a full pass, wrong report_data, DEBUG, MIGRATABLE,
+SEPT_VE_DISABLE clear, unknown attribute or XFAM bits, truncated, oversized and empty quotes, bit flips in the signed
+regions, a revoked PCK or intermediate, expired collateral, TCB statuses per level (platform, TDX module, QE; refused by
+default, accepted only when listed, Revoked never). `internal/tdxserver` with the real GPU fixtures and synthetic
+quotes: pass and selectors, agent ID stability, MRTD/RTMR/MROWNER allow-lists, binding to another trust domain, fewer
+or reordered GPUs, replay, SNP evidence, one card twice, no GPU, terse refusals, challenge expiry, every configuration
+error. Fuzz targets `FuzzDecodeTDX` and tdxserver's `FuzzAppraise`.
+
+**Tested on real hardware (2026-12-02, GCP TDX + H100).** Two GCP `a3-highgpu-1g` Confidential VMs on two hosts (one
+H100 SXM5 each, GPU CC mode on, ready state not set: §11), Ubuntu 24.04 accelerator images for drivers 580 and 595,
+SPIRE 1.16.0 server and agent on the VM (so this shows the mechanics; in production the server sits outside the TD),
+NVIDIA's RIMs as vendor values with `uncovered_blocks = "report"` (§11), and a policy pinning MRTD and RTMR0-2 to the
+values the first boot reported. The agent got quotes of format 4 (4,935 and 4,939 bytes, zero-padded to 8,000) carrying
+the PCK chain; FMSPC 00806f050000; platform, TDX module and QE UpToDate, no advisories, TCB evaluation data number 20;
+TD attributes SEPT_VE_DISABLE only, XFAM 0x602e7; the same MRTD on both VMs; MROWNER non-zero and different per VM (set
+at TD creation by the cloud), MRCONFIGID and RTMR3 zero. Both VMs attested; one VM kept its agent ID across a reboot
+(PPID and GPU unchanged; a third boot's recording replays to it too); the CCEL event log replays exactly to the quoted
+RTMR0-3 in each of the four boots. Refused live: a wrong RTMR2 pin, the first boot's RTMR1 pin on the second boot,
+replay to a new challenge, another trust domain, no driver RIM, the uncovered block under the default, GPU-only
+evidence. The recordings are fixtures (`testdata/fixtures/e2e-gcp`, with the live `server.conf`; Intel's collateral in
+`testdata/fixtures/intel`): `pkg/tdx` verifies the four real quotes against the real collateral at their recording
+times, and refuses a flipped byte in the body or the signature and the collateral a second past its nextUpdate;
+`internal/tdxserver` replays the live recordings byte for byte under the live policies to the live agent IDs and `tdx:*`
+selectors exactly (`gpu:coverage` aside: synthetic Hopper vendor values), and refuses them for the first boot's RTMR1
+pin, a new challenge, another trust domain, the other VM's RTMR pins, expired collateral and GPU-only evidence.
+
+**Pinning the RTMRs of a cloud image (operator guidance, from the GCP run).**
+- **RTMR1 changes after the first boot.** On these images cloud-init grows the root partition to the disk during the
+  first boot, which rewrites the GPT the firmware measures into RTMR1 (boot 1: the image's 8 GiB layout; boot 2 on:
+  the 200 GB disk). Between boot 1 and boot 2 the GPT event is the only event that differs; boots 2 and 3 gave the same
+  RTMR1. Pin RTMR1 as observed (or predicted) from the second boot on, and per disk size: the grown partition's size
+  is in the measured GPT, so another disk size should give another RTMR1 (inferred, not tried). The first boot is then
+  refused; attest after a reboot.
+- **RTMR0 and RTMR2 are per image build.** A boot entry (`Boot0004`), GRUB's filesystem UUIDs and the kernel command
+  line's `root=PARTUUID=…` are measured, so the two images (driver 580 and 595 families) had different RTMR0-2 under
+  the same MRTD. Pin them per image; MRTD alone names Google's TD firmware, not the image.
+
+| selector (type `nvidia_gpu_tdx`) | meaning |
+|---|---|
+| `tdx:mrtd:<hex>` | TD firmware measurement (not the kernel) |
+| `tdx:rtmr0:<hex>` … `tdx:rtmr3:<hex>` | run-time measurement registers (always present; zero when nothing extended them) |
+| `tdx:mr_config_id:<hex>` / `tdx:mr_owner:<hex>` / `tdx:mr_owner_config:<hex>` | host-set launch fields (only when non-zero) |
+| `tdx:td_attributes:0x<16 hex>` / `tdx:xfam:0x<16 hex>` | TD attributes / XFAM |
+| `tdx:tcb_status:<s>` / `tdx:qe_tcb_status:<s>` / `tdx:tdx_module_tcb_status:<s>` | Intel TCB status of the platform / quoting enclave / TDX module (the last only when a module identity applies) |
+| `tdx:fmspc:<hex>` | platform family |
+| `gpu:*` | as in §3 |
+
+## 13. Min-SVN records and the NVDAOD opaque-data layout (2026-12-02)
+
+**Why.** On GCP G4 (`g4-standard-48` Confidential VM, plain AMD SEV) an RTX PRO 6000 Blackwell Server Edition with VBIOS
+98.02.C4.00.02 and driver 595.91.07 has a VBIOS RIM on NVIDIA's service, `NV_GPU_VBIOS_G153_0210_895_9802C40002`
+(last_updated 2026-10-30), that contains a resource the converter did not understand: `type="Measurement" index="4133" …
+ns3:minSvn="…" ns3:includeInResult="True" name="FSP_UCODE_MIN_SVN"`, with no Hash0. `nvgpu-refvals fetch` failed on it
+(`resource index "4133"`), and so did NVIDIA's deprecated Python verifier (nv-local-gpu-verifier 2.7.3). The older
+Server Edition VBIOS RIM (98.02.8D.00.01) has no such resource.
+
+**Reference semantics.** NVIDIA's attestation SDK (github.com/NVIDIA/attestation-sdk, Apache-2.0, commit 14ac893 of
+2026-12-01), reimplemented in Go (no code copied), with the files cited in `pkg/nvgpu/opaque.go`,
+`pkg/refvals/minsvn.go` and `pkg/refvals/rim.go`:
+- *RIM* (`nv-attestation-sdk-cpp/src/rim.cpp` `get_opaque_records`, `include/nv_attestation/rim.h`): a Resource with
+  index ≥ 0x1000 (`OPAQUE_DATA_RIM_INDEX_BASE`) is an opaque-data record for report opaque field index − 0x1000 (4133 →
+  field 37); an index above 0x1000 + 0xFFFF is an error, even on an inactive record; only `active="True"` records count;
+  `ns3:minSvn` (namespace `https://docs.nvidia.com/attestation/specs/latest/opaque-data.html`, a decimal u64) and `name`
+  are required, a Hash0 is not valid there; `ns3:includeInResult="True"` is optional. Measurement parsing skips these
+  indexes.
+- *Report* (`src/spdm/spdm_opaque_data_parser.cpp`, `include/nv_attestation/spdm/spdm_opaque_data_parser.hpp`,
+  `src/gpu/spdm/gpu_opaque_data_parser.cpp`): the opaque data is either **legacy** (entries of type u16, size u16, data)
+  or **NVDAOD**: the magic `NVDAOD`, profile u16 LE at offset 6 (must be 0), major u8 at 8, minor u8 at 9, a 12-byte
+  header, then entries of type u16, **value type** u16, size u16, data (all LE). The opaque-data version is the NVDAOD
+  major (an entry of type 34 is then ignored for it) or, in legacy data, field 34; above 2 the report is refused.
+  Truncated headers or entries and trailing bytes are errors; unknown types are kept with their value type.
+- *Appraisal* (`src/gpu/verify.cpp`): `check_opaque_records_conflict`: the same field type or name in both the driver
+  and the VBIOS RIM is an error. `compare_opaque_data` / `read_opaque_u16`: for each record the report's field must
+  exist, be exactly 2 bytes and have value type 0x87 (`MIN_SVN_OPAQUE_VALUE_TYPE`), and its u16 LE value must be ≥
+  `minSvn`; otherwise it is a mismatch and the measurement result fails. **A missing field is a mismatch**, and so is
+  any field of a legacy report (it has no value type). With `includeInResult` the runtime value is a claim.
+
+**What this plugin does.**
+- `pkg/nvgpu` parses both layouts with those bounds (also the SDK's size rules for the measurement-count and switch-PDI
+  arrays) and returns, as signed facts, the layout and header version (`OpaqueFormat`), the opaque-data version
+  (`OpaqueVersion`) and every opaque field with its value type (`Opaque`). All earlier checks (FWID, identity fields,
+  the Hopper chip fallback, duplicates, bounds) run on both layouts. Stricter than the SDK: a field type given twice is
+  refused (the SDK keeps the last one).
+- `pkg/refvals.ConvertRIM` (used by `nvgpu-refvals fetch` and `convert`) keeps a RIM's records next to its digests; the
+  file layout is in §4. Stricter than the SDK, all fail-closed: a Hash on an opaque record is refused even next to a
+  `minSvn` (the SDK ignores it), `minSvn` must be plain digits (the SDK's `strtoull` also takes a sign or blanks),
+  `includeInResult` must be `True` or `False` in the ns3 namespace (the SDK treats anything else as false), the name
+  must be 1-64 of `A-Za-z0-9_.-` (it becomes part of a selector; the SDK only requires it), and a field type or name
+  given twice in one RIM is refused (the SDK would enforce both). `FromRIM` (digests only) refuses a RIM with records
+  instead of dropping them; `refvals.Load`/`Parse` likewise refuse a file with records (`LoadRefs` reads them).
+- The appraisal (`refvals.Refs.AppraiseGPU`, used by `pkg/gpuattest` and all three server plugins) enforces every record
+  of the values in use (the vendor driver value, and the VBIOS value chosen by §4's precedence), driver records first,
+  with exactly the SDK's rules above, after the measurement checks; any failure fails the GPU and so the node. The
+  reason names the record, the field, the value it came from, the floor and the runtime value or what is missing, e.g.
+  `min-SVN FSP_UCODE_MIN_SVN (opaque field 37, from nvidia/rim/NV_GPU_VBIOS_…) requires SVN >= N: the report has no
+  field 37 because it uses the legacy opaque-data layout (no NVDAOD header, no value types), which cannot carry a
+  min-SVN field: NVIDIA's RIM requires the field, and driver 595.91.07 does not emit it`.
+- A record with `includeInResult` makes the GPU's runtime value the selector `gpu:svn:<name>:<value>` (§3; one per
+  distinct value on the node, like `gpu:vbios`; an entry cannot express "at least": the floor is the record's job).
+- **Owner values may carry min-SVN records** (same layout, hand-written: `nvgpu-refvals enroll` writes digests only).
+  They are enforced when that owner VBIOS value is the one in use; records on an owner driver value are never used,
+  like owner driver values. With `owner_values = "supplement"` an owner VBIOS value's records also apply next to a
+  vendor value's (§4). An owner record can only add a refusal, never relax a vendor one: an owner value is either the
+  VBIOS value where no usable vendor value exists, or (supplement) an extra check on top of it.
+
+**The G4 finding, stated exactly.** The G4 card's report (driver 595.91.07) is in the **legacy** layout, opaque-data
+version 1, and has **no field 37** (`gpu/g4-se-c01`, `TestG4LegacyOpaqueFormatNoField37`); the lab's Server Edition and
+the GCP H100 reports are legacy too. Under NVIDIA's own current semantics a missing field is a mismatch, so **NVIDIA's
+SDK @14ac893 refuses this card with driver 595.91.07** when its VBIOS RIM is used (read from the SDK's code above; the
+SDK itself was not run on it), and so does this plugin now: offline
+with NVIDIA's real RIMs (fetched for that test, not kept in this repository), every block of NVIDIA's VBIOS value (19) and driver
+value (22) matches the capture, and the card is refused only for field 37. The RIM is not defective; it requires a field
+this driver does not emit. **A newer driver does (observed 2026-12-02):** on a second G4 card (VBIOS 98.02.AF.00.0D),
+in one VM, driver 595.91.07 reported the legacy layout with no field 37, and after replacing it with NVIDIA's open driver
+620.70.10 (CUDA repository) the same card reported **NVDAOD 2.0 with field 37 = SVN 3, value type 0x87**, which meets
+the floor of 3 (`gpu/g4-se-drv595-c01`, `gpu/g4-se-drv620-c01`; `TestG4DriverDecidesTheOpaqueLayout`,
+`TestG4_DriverUpgradeMeetsMinSVN`). Its VBIOS measurements are identical under both drivers. So the layout is the
+driver's, and the remedy for the refused card is a driver upgrade, not an exception. Which driver first emits NVDAOD
+is known only to come after 615.71.09 (the lab Blackwell captures under it are legacy) and no later than 620.70.10
+(615.71.10 also has a Blackwell driver RIM; not tested). That card's
+own VBIOS RIM has no min-SVN record, so it passes NVIDIA's values under either driver; live with 620.70.10 and NVIDIA's
+real RIMs, the `nvidia_gpu` attestor attested it (24/24, five refusal cases refused, the real spire-agent attested).
+Not a bypass: with NVIDIA's values the card is refused, with the reason. An operator who accepts such a card
+anyway leaves NVIDIA's VBIOS value out and enrols the card as owner; it then attests as `gpu:endorser:owner`, which is
+the operator's decision and visible as such (`TestG4_INFO_OwnerValueDoesNotOverrideVendorMinSVN`). Live on 2026-12-02
+the GPU-only attestor ran that way on the first G4 VM, the 98.02.C4.00.02 card (owner enrolment standing in for the
+VBIOS RIM the converter could not read before §13; driver RIM 22/22; 24 live attestations per phase, ready state unset
+and set, the refusal cases refused).
+
+**Tested.** One real NVDAOD report is in the fixtures (`gpu/g4-se-drv620-c01`, above); the other NVDAOD cases (every
+refusal) are validly signed reports of the synthetic device PKI (`internal/bttest`) built from real captures, and every RIM in the tests is synthetic XML in
+NVIDIA's shape with made-up floors (`internal/testrefs.RIMDoc`). `pkg/nvgpu`: both layouts give the same facts
+(Blackwell and the Hopper path), value types are kept, header profile ≠ 0, version 3, a header cut short, entries cut
+short and trailing bytes are refused, the version source (type 34 ignored in NVDAOD), and the identity/FWID checks in
+NVDAOD. `pkg/refvals`: conversion (active and inactive records, index range, missing or malformed `minSvn`, Hash0,
+namespaces, names, duplicates), the file format (round trip, old files unchanged, strict records), and the appraisal
+rules (at and above the floor, below, value type, size, missing, legacy, conflict, which values' records apply).
+`pkg/gpuattest` and `internal/gpuserver`: the real G4 capture (both phases) passes without a record and is refused
+with the reason with one, through the production `nvidia_gpu` plugin as well; synthetic NVDAOD reports pass at and
+above the floor with their `gpu:svn` selector and are refused below it, on value type 0x86 or 0, on 1 or 3 bytes and
+when field 37 is missing. Fuzz targets: `FuzzParseOpaque`, `FuzzSignedNVDAOD`, `FuzzConvertRIM`, `FuzzParseRefs`.

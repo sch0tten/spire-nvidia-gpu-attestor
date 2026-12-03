@@ -148,7 +148,8 @@ func (v *CertVerifier) Verify(raw []byte, expectedReportData []byte) (*Result, e
 		}
 	}
 	if len(expectedReportData) != abi.ReportDataSize || !bytes.Equal(rep.ReportData, expectedReportData) {
-		return nil, errors.New("SNP report_data does not match the expected binding value")
+		return nil, fmt.Errorf("SNP report_data does not match the expected binding value (got %s, want %s)",
+			hexPrefix(rep.ReportData), hexPrefix(expectedReportData))
 	}
 	pol, err := abi.ParseSnpPolicy(rep.Policy)
 	if err != nil {
@@ -221,4 +222,12 @@ func (v *CertVerifier) verifyUnknownCPUID(raw []byte, rep *spb.Report, now time.
 		return fmt.Errorf("VCEK TCB %#x does not match the report's reported_tcb %#x", uint64(ext.TCBVersion), rep.ReportedTcb)
 	}
 	return nil
+}
+
+// hexPrefix shows a binding value in a refusal: its first 8 bytes in hex, "…" when there are more.
+func hexPrefix(b []byte) string {
+	if len(b) > 8 {
+		return hex.EncodeToString(b[:8]) + "…"
+	}
+	return hex.EncodeToString(b)
 }

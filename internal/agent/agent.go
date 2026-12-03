@@ -1,4 +1,4 @@
-// Package agent is the agent half of the node attestor. It runs inside the confidential VM: it sends a hello,
+// Package agent is the agent half of the nvidia_gpu_snp node attestor. It runs inside the confidential VM: it sends a hello,
 // receives the server's challenge, and answers with evidence.Collect: every GPU's attestation report with nonce
 // GPUNonce(trust domain, challenge), then an SEV-SNP report whose report_data commits to the trust domain, the
 // challenge and that GPU evidence (pkg/evidence, wire format 2).
@@ -17,9 +17,13 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/pluginconf"
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/version"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/collector"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/evidence"
 )
+
+// PluginName is the node attestor this agent half belongs to (its server half's selector type).
+const PluginName = "nvidia_gpu_snp"
 
 var _ pluginsdk.NeedsLogger = (*Plugin)(nil)
 
@@ -47,7 +51,10 @@ func NewWithCollector(c evidence.Collector) *Plugin {
 }
 
 // SetLogger is called by the plugin framework.
-func (p *Plugin) SetLogger(l hclog.Logger) { p.logger = l }
+func (p *Plugin) SetLogger(l hclog.Logger) {
+	p.logger = l
+	l.Info("plugin loaded", version.LogArgs(PluginName)...)
+}
 
 func parseConfig(core *configv1.CoreConfiguration, text string) (*Config, error) {
 	if core == nil || core.TrustDomain == "" || len(core.TrustDomain) > evidence.MaxTrustDomainLen {

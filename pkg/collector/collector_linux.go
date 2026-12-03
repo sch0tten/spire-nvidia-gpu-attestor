@@ -19,7 +19,7 @@ type linuxCollector struct{}
 func New() evidence.Collector { return linuxCollector{} }
 
 // GPUEvidence asks every NVML device for a CC attestation report with the given nonce and its attestation
-// certificate chain (PEM, leaf first). The GPUs must be in CC mode with the ready state set.
+// certificate chain (PEM, leaf first). The GPUs must be in CC mode (the ready state: see the package comment).
 func (linuxCollector) GPUEvidence(nonce []byte) ([]nvgpu.Evidence, error) {
 	if len(nonce) != 32 {
 		return nil, errors.New("GPU nonce must be 32 bytes")

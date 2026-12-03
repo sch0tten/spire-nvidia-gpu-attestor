@@ -328,6 +328,10 @@ func TestBT_PolicyBitsOnlyDebugAndMigrationRefused(t *testing.T) {
 		if (err != nil) != wantRefused {
 			t.Fatalf("policy bit %d: refused=%v, want %v (%v)", bit, err != nil, wantRefused, err)
 		}
+		want := map[int]string{19: "DEBUG", 18: "MIGRATE_MA"}[bit]
+		if wantRefused && !strings.Contains(err.Error(), fmt.Sprintf("SNP guest policy %#x: %s is allowed", raw, want)) {
+			t.Fatalf("policy bit %d: refusal does not name the policy: %v", bit, err)
+		}
 	}
 }
 

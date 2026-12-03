@@ -338,8 +338,8 @@ func TestSNPPolicyChecks(t *testing.T) {
 		mut  func(*snp.Result)
 		want string
 	}{
-		"debug":        {func(r *snp.Result) { r.Policy = debug }, "debug or a migration agent"},
-		"migration":    {func(r *snp.Result) { r.Policy = ma }, "debug or a migration agent"},
+		"debug":        {func(r *snp.Result) { r.Policy = debug }, "SNP guest policy 0x30000: DEBUG is allowed"},
+		"migration":    {func(r *snp.Result) { r.Policy = ma }, "SNP guest policy 0x30000: MIGRATE_MA is allowed"},
 		"vmpl 1":       {func(r *snp.Result) { r.Vmpl = 1 }, "VMPL 1"},
 		"no report id": {func(r *snp.Result) { r.ReportID = strings.Repeat("0", 64) }, "no report ID"},
 	} {

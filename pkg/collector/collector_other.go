@@ -15,7 +15,7 @@ type unsupportedCollector struct{}
 func New() evidence.Collector { return unsupportedCollector{} }
 
 // ErrUnsupported is returned off Linux/cgo.
-var ErrUnsupported = errors.New("evidence collection needs Linux with cgo (NVML) inside an SEV-SNP guest")
+var ErrUnsupported = errors.New("evidence collection needs Linux with cgo (NVML for the GPUs; /dev/sev-guest too for nvidia_gpu_snp)")
 
 func (unsupportedCollector) GPUEvidence([]byte) ([]nvgpu.Evidence, error) { return nil, ErrUnsupported }
 func (unsupportedCollector) SNPReport([]byte) ([]byte, error)             { return nil, ErrUnsupported }

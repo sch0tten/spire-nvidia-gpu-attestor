@@ -8,7 +8,10 @@ GOBIN_DIR   ?= $(HOME)/.cache/spire-nvgpu-linux-gobin
 # --platform linux/amd64 pull would otherwise make the "native" run an emulated one (seen 2026-11-30)
 NATIVE_PLATFORM ?= linux/$(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
 
-.PHONY: test ci ci-native build-linux fuzz
+# Release and commit stamped into every binary (scripts/version-ldflags.sh): the VERSION file and git HEAD.
+LDFLAGS ?= $(shell scripts/version-ldflags.sh)
+
+.PHONY: test ci ci-native build build-linux fuzz
 test:
 	go vet ./... && go test -race ./...
 
@@ -26,6 +29,10 @@ ci:
 
 ci-native:
 	scripts/ci.sh
+
+# host-platform binaries in bin/ (the Linux release binaries: build-linux)
+build:
+	mkdir -p bin && go build -trimpath -ldflags "$(LDFLAGS)" -o bin/ ./cmd/...
 
 build-linux:
 	scripts/build-linux.sh

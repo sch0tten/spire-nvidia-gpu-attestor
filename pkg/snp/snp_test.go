@@ -2,6 +2,8 @@ package snp
 
 import (
 	"bytes"
+	"encoding/hex"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -47,8 +49,14 @@ func TestReportDataMismatch(t *testing.T) {
 	rep, rd := fixture(t)
 	bad := bytes.Clone(rd)
 	bad[0] ^= 1
-	if _, err := verifier(t, spb.SevProduct_SEV_PRODUCT_GENOA).Verify(rep, bad); err == nil {
+	_, err := verifier(t, spb.SevProduct_SEV_PRODUCT_GENOA).Verify(rep, bad)
+	if err == nil {
 		t.Fatal("verified with the wrong report_data")
+	}
+	// the refusal names both values (first 8 bytes)
+	want := fmt.Sprintf("(got %s…, want %s…)", hex.EncodeToString(rd[:8]), hex.EncodeToString(bad[:8]))
+	if !strings.Contains(err.Error(), "SNP report_data does not match the expected binding value "+want) {
+		t.Fatalf("refusal %q lacks %q", err, want)
 	}
 }
 

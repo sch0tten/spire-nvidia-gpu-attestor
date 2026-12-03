@@ -194,9 +194,11 @@ func TestE2ERecordedAttestations(t *testing.T) {
 				// the M2 server had no coverage selector; with the full owner enrolment every block is covered
 				want = append(want, "gpu:coverage:full")
 			}
+			// the live servers predate gpu:device (v0.2.0: every attestor emits one per card)
+			want = append(want, testrefs.DeviceSelectors(t, c.ev.GPUs)...)
 			slices.Sort(want)
 			if !slices.Equal(a.SelectorValues, want) {
-				t.Errorf("selectors differ from the live server's (+ gpu:coverage:full):\n got  %v\n want %v", a.SelectorValues, want)
+				t.Errorf("selectors differ from the live server's (+ gpu:coverage:full, gpu:device):\n got  %v\n want %v", a.SelectorValues, want)
 			}
 		})
 	}

@@ -1,5 +1,6 @@
 // Package fixtures gives tests access to the real attestation evidence in testdata/fixtures: captures from the
-// author's lab boards (two RTX PRO 6000 Blackwell cards, an EPYC 8124P Siena host), with their provenance and
+// author's lab boards (two RTX PRO 6000 Blackwell cards, an EPYC 8124P Siena host), from rented cloud TDX VMs with
+// H100 GPUs and from rented cloud SEV VMs with RTX PRO 6000 Blackwell Server Edition cards, with their provenance and
 // SHA-256 recorded in testdata/fixtures/manifest.json.
 //
 // The fixture root is one path. NVGPU_FIXTURES overrides it (to test another capture set). Every test that needs
@@ -31,7 +32,7 @@ type Manifest struct {
 // Group is one capture (a directory) with its provenance.
 type Group struct {
 	Dir        string            `json:"dir"`
-	Kind       string            `json:"kind"` // gpu-capture | snp-capture | refvals | e2e | e2e-v2 | cc-mode
+	Kind       string            `json:"kind"` // gpu-capture | snp-capture | refvals | e2e | e2e-v2 | cc-mode | e2e-gcp-gpu | e2e-gcp-tdx | e2e-gcp-tdx-raw | tdx-collateral
 	Board      string            `json:"board,omitempty"`
 	Firmware   string            `json:"firmware,omitempty"`
 	Host       string            `json:"host"`

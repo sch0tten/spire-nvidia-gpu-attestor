@@ -1,6 +1,7 @@
 // attest-probe is a lab tool, not part of the plugin: it plays a SPIRE agent's node attestation against a live SPIRE
-// server (AgentService.AttestAgent) with the nvidia_gpu_snp evidence, so the server half can be tested with inputs a
-// real agent would never send.
+// server (AgentService.AttestAgent) with the evidence of one of the three attestors (-attestor snp: nvidia_gpu_snp,
+// the default; gpu: nvidia_gpu, GPU only; tdx: nvidia_gpu_tdx), so the server half can be tested with inputs a real
+// agent would never send.
 //
 //	attest-probe -server host:port -bundle bundle.pem -td example.org -out dir       live: collect for the server's
 //	                                                                                  challenge (pkg/collector, the
@@ -36,7 +37,9 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/status"
 
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/version"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/collector"
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/collector/tdxcollector"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/evidence"
 )
 
@@ -47,7 +50,17 @@ func main() {
 	replay := flag.String("replay", "", "send this recorded challenge response instead of collecting")
 	out := flag.String("out", "", "directory for challenge.hex, evidence.json, result.json")
 	evTD := flag.String("evidence-td", "", "bind the collected evidence to this trust domain instead of -td (negative test)")
+	att := flag.String("attestor", "snp", "snp (nvidia_gpu_snp), gpu (nvidia_gpu) or tdx (nvidia_gpu_tdx)")
+	showVersion := flag.Bool("version", false, "print the version and commit and exit")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println("attest-probe", version.Get())
+		return
+	}
+	if _, ok := attestors[*att]; !ok {
+		fmt.Fprintf(os.Stderr, "attest-probe: -attestor %q: want snp, gpu or tdx\n", *att)
+		os.Exit(2)
+	}
 	if *server == "" || *bundlePath == "" || *td == "" {
 		flag.Usage()
 		os.Exit(2)
@@ -55,7 +68,7 @@ func main() {
 	if *evTD == "" {
 		*evTD = *td
 	}
-	res, err := run(*server, *bundlePath, *td, *evTD, *replay, *out)
+	res, err := run(attestors[*att], *server, *bundlePath, *td, *evTD, *replay, *out)
 	if res != nil && *out != "" {
 		b, _ := json.MarshalIndent(res, "", " ")
 		_ = os.WriteFile(filepath.Join(*out, "result.json"), append(b, '\n'), 0o600)
@@ -70,8 +83,30 @@ func main() {
 	fmt.Printf("attested: %s (reattestable %v) in %s\n", res.SpiffeID, res.Reattestable, res.Duration)
 }
 
+// attestor is one node attestor's protocol as the agent half speaks it.
+type attestor struct {
+	name    string
+	hello   func() ([]byte, error)
+	collect func(td string, challenge []byte) (any, error)
+}
+
+var attestors = map[string]attestor{
+	"snp": {"nvidia_gpu_snp",
+		func() ([]byte, error) { return json.Marshal(evidence.Hello{Version: evidence.Version}) },
+		func(td string, ch []byte) (any, error) { return evidence.Collect(collector.New(), td, ch) }},
+	"gpu": {"nvidia_gpu",
+		func() ([]byte, error) {
+			return json.Marshal(evidence.GPUOnlyHello{Version: evidence.GPUOnlyVersion, TEE: evidence.TEENone})
+		},
+		func(td string, ch []byte) (any, error) { return evidence.CollectGPUOnly(collector.New(), td, ch) }},
+	"tdx": {"nvidia_gpu_tdx",
+		func() ([]byte, error) { return json.Marshal(evidence.Hello{Version: evidence.Version}) },
+		func(td string, ch []byte) (any, error) { return evidence.CollectTDX(tdxcollector.New(), td, ch) }},
+}
+
 type result struct {
 	Time         string `json:"time"`
+	Attestor     string `json:"attestor"`
 	Mode         string `json:"mode"`
 	EvidenceTD   string `json:"evidence_trust_domain,omitempty"`
 	Challenge    string `json:"challenge,omitempty"`
@@ -84,9 +119,9 @@ type result struct {
 	CollectMs    int64  `json:"collect_ms,omitempty"`
 }
 
-func run(server, bundlePath, td, evTD, replay, out string) (*result, error) {
+func run(a attestor, server, bundlePath, td, evTD, replay, out string) (*result, error) {
 	t0 := time.Now()
-	res := &result{Time: t0.UTC().Format(time.RFC3339Nano), Mode: "live"}
+	res := &result{Time: t0.UTC().Format(time.RFC3339Nano), Attestor: a.name, Mode: "live"}
 	if replay != "" {
 		res.Mode = "replay"
 	} else if evTD != td {
@@ -107,9 +142,12 @@ func run(server, bundlePath, td, evTD, replay, out string) (*result, error) {
 	if err != nil {
 		return nil, err
 	}
-	hello, _ := json.Marshal(evidence.Hello{Version: evidence.Version})
+	hello, err := a.hello()
+	if err != nil {
+		return nil, err
+	}
 	if err := stream.Send(&agentv1.AttestAgentRequest{Step: &agentv1.AttestAgentRequest_Params_{Params: &agentv1.AttestAgentRequest_Params{
-		Data:   &types.AttestationData{Type: "nvidia_gpu_snp", Payload: hello},
+		Data:   &types.AttestationData{Type: a.name, Payload: hello},
 		Params: &agentv1.AgentX509SVIDParams{Csr: csr},
 	}}}); err != nil {
 		return nil, err
@@ -139,7 +177,7 @@ func run(server, bundlePath, td, evTD, replay, out string) (*result, error) {
 		}
 	} else {
 		tc := time.Now()
-		ev, err := evidence.Collect(collector.New(), evTD, ch)
+		ev, err := a.collect(evTD, ch)
 		if err != nil {
 			return nil, fmt.Errorf("collect: %w", err)
 		}

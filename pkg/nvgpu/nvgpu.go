@@ -1,11 +1,14 @@
-// Package nvgpu verifies one NVIDIA GPU's confidential-computing attestation evidence (Blackwell, tested on real
-// evidence; the Hopper certificate layout follows Trustee's parser and is untested here; SPDM 1.1
-// GET_MEASUREMENTS request + response as returned by NVML) without any call to NVIDIA:
+// Package nvgpu verifies one NVIDIA GPU's confidential-computing attestation evidence (Blackwell GB202 and Hopper
+// GH100, both tested on real evidence; SPDM 1.1 GET_MEASUREMENTS request + response as returned by NVML) without any
+// call to NVIDIA:
 //
 //   - the report signature (ECDSA P-384 over SHA-384 of request || response-without-signature) by the leaf key;
 //   - the certificate chain up to the pinned NVIDIA Device Identity CA (embedded, same root Trustee pins);
 //   - the FWID in the leaf certificate equals the FWID in the report's signed opaque data;
 //   - the request nonce equals the expected nonce.
+//
+// The report's opaque data is accepted in both of NVIDIA's layouts: the legacy one (type, size, data entries) and
+// NVDAOD (a 12-byte header, then type, value type, size, data entries), with NVIDIA's bounds (opaque.go).
 //
 // Everything it returns is derived from signed bytes. The architecture and the RIM ids come from signed fields of the
 // report and certificates, never from a label supplied by the attester.
@@ -49,7 +52,10 @@ const (
 	opChipSKU       = 15
 	opProject       = 17
 	opProjectSKU    = 18
+	opMsrsCount     = 12
 	opFwid          = 20
+	opSwitchPDI     = 22
+	opVersion       = 34
 	opChipInfo      = 35
 )
 
@@ -78,6 +84,14 @@ type Result struct {
 	Fwid          string
 	LeafSerial    string // serialNumber of the leaf (GSP FMC alias) certificate
 	DeviceID      string // serialNumber of the leaf's verified issuer (GSP BROM, the device identity): one per card
+	// OpaqueFormat is the layout of the signed opaque data: legacy, or NVDAOD with its header version.
+	OpaqueFormat OpaqueFormat
+	// OpaqueVersion is the opaque-data version NVIDIA's SDK gates on: the NVDAOD header's major version, or in the
+	// legacy layout the value of field 34 (0 when absent). Never above MaxOpaqueVersion.
+	OpaqueVersion uint64
+	// Opaque holds every signed opaque field by type, with its value type (always 0 in the legacy layout). Min-SVN
+	// fields (value type MinSVNValueType) are appraised by pkg/refvals.
+	Opaque map[uint16]OpaqueField
 }
 
 // Verifier holds the trusted root; Clock gives the time used for certificate validity (nil: time.Now).
@@ -99,6 +113,9 @@ type parsed struct {
 	nonce        []byte
 	measurements map[int]string
 	opaque       map[uint16][]byte
+	valueType    map[uint16]uint16 // NVDAOD value type per opaque field (0 in the legacy layout)
+	format       OpaqueFormat
+	version      uint64
 	signed       []byte
 	sig          []byte
 }
@@ -113,7 +130,7 @@ func parse(report []byte) (*parsed, error) {
 	if report[1] != 0xE0 {
 		return nil, fmt.Errorf("request code %#x is not GET_MEASUREMENTS", report[1])
 	}
-	p := &parsed{nonce: report[4 : 4+nonceLen], measurements: map[int]string{}, opaque: map[uint16][]byte{}}
+	p := &parsed{nonce: report[4 : 4+nonceLen], measurements: map[int]string{}}
 	r := report[requestLen:]
 	if r[1] != 0x60 {
 		return nil, fmt.Errorf("response code %#x is not MEASUREMENTS", r[1])
@@ -158,22 +175,11 @@ func parse(report []byte) (*parsed, error) {
 		return nil, fmt.Errorf("unexpected trailing length: opaque %d, %d bytes left for a %d-byte signature",
 			olen, len(r)-o-olen, signatureLen)
 	}
-	od := r[o : o+olen]
-	for i := 0; i < len(od); {
-		if i+4 > len(od) {
-			return nil, errors.New("truncated opaque field header")
-		}
-		t := binary.LittleEndian.Uint16(od[i:])
-		l := int(binary.LittleEndian.Uint16(od[i+2:]))
-		if i+4+l > len(od) {
-			return nil, errors.New("truncated opaque field")
-		}
-		if _, dup := p.opaque[t]; dup {
-			return nil, fmt.Errorf("duplicate opaque field type %d", t)
-		}
-		p.opaque[t] = od[i+4 : i+4+l]
-		i += 4 + l
+	o2, err := parseOpaque(r[o : o+olen])
+	if err != nil {
+		return nil, err
 	}
+	p.opaque, p.valueType, p.format, p.version = o2.fields, o2.valueType, o2.format, o2.version
 	p.signed = report[:len(report)-signatureLen]
 	p.sig = report[len(report)-signatureLen:]
 	return p, nil
@@ -198,6 +204,15 @@ func vbiosVersion(raw []byte) (dotted, rimSuffix string, err error) {
 	vb := strings.ToUpper(h[8:16] + h[6:8])
 	parts := []string{vb[0:2], vb[2:4], vb[4:6], vb[6:8], vb[8:10]}
 	return strings.ToLower(strings.Join(parts, ".")), vb, nil
+}
+
+// hopperChip returns "GH100" for a Hopper device identity certificate's common name ("GH100 A01 GSP BROM"), else "".
+// Only Hopper is known to omit the chip-info field; any other chip without it is refused.
+func hopperChip(cn string) string {
+	if f := strings.Fields(cn); len(f) > 0 && f[0] == "GH100" {
+		return "GH100"
+	}
+	return ""
 }
 
 func archFromChip(chip string) string {
@@ -303,30 +318,55 @@ func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 
 	// 4. nonce
 	if len(expectedNonce) != nonceLen || !bytes.Equal(p.nonce, expectedNonce) {
-		return nil, errors.New("report nonce does not match the expected nonce")
+		return nil, fmt.Errorf("report nonce does not match the expected nonce (got %s, want %s)", hexPrefix(p.nonce), hexPrefix(expectedNonce))
 	}
 
 	dotted, suffix, err := vbiosVersion(p.opaque[opVbiosVersion])
 	if err != nil {
 		return nil, err
 	}
+	chip := text(p.opaque[opChipInfo])
+	driverRimPrefix := "NV_GPU_CC_DRIVER_"
+	if _, present := p.opaque[opChipInfo]; !present {
+		// Hopper reports carry no chip-info field (live H100, driver 595.91.07, 2026-12-02). The chip then comes
+		// from the device identity certificate, which the chain above verified to the NVIDIA root
+		// ("GH100 A01 GSP BROM"), and NVIDIA names Hopper driver RIMs NV_GPU_DRIVER_GH100_<version>.
+		if chip = hopperChip(chains[0][1].Subject.CommonName); chip == "" {
+			return nil, errors.New("report is missing a signed identity field (chip, project, SKU or driver version)")
+		}
+		driverRimPrefix = "NV_GPU_DRIVER_"
+	}
 	res := &Result{
 		Measurements:  p.measurements,
 		VbiosVersion:  dotted,
 		DriverVersion: text(p.opaque[opDriverVersion]),
-		ChipInfo:      text(p.opaque[opChipInfo]),
+		ChipInfo:      chip,
 		Project:       text(p.opaque[opProject]),
 		ProjectSKU:    text(p.opaque[opProjectSKU]),
 		ChipSKU:       text(p.opaque[opChipSKU]),
 		Fwid:          repFwid,
 		LeafSerial:    leaf.Subject.SerialNumber,
 		DeviceID:      deviceID,
+		OpaqueFormat:  p.format,
+		OpaqueVersion: p.version,
+		Opaque:        make(map[uint16]OpaqueField, len(p.opaque)),
+	}
+	for t, v := range p.opaque {
+		res.Opaque[t] = OpaqueField{ValueType: p.valueType[t], Value: v}
 	}
 	if res.ChipInfo == "" || res.Project == "" || res.ProjectSKU == "" || res.ChipSKU == "" || res.DriverVersion == "" {
 		return nil, errors.New("report is missing a signed identity field (chip, project, SKU or driver version)")
 	}
 	res.Arch = archFromChip(res.ChipInfo)
 	res.VbiosRimID = fmt.Sprintf("NV_GPU_VBIOS_%s_%s_%s_%s", res.Project, res.ProjectSKU, res.ChipSKU, suffix)
-	res.DriverRimID = fmt.Sprintf("NV_GPU_CC_DRIVER_%s_%s", res.ChipInfo, res.DriverVersion)
+	res.DriverRimID = fmt.Sprintf("%s%s_%s", driverRimPrefix, res.ChipInfo, res.DriverVersion)
 	return res, nil
+}
+
+// hexPrefix shows a binding value in a refusal: its first 8 bytes in hex, "…" when there are more.
+func hexPrefix(b []byte) string {
+	if len(b) > 8 {
+		return hex.EncodeToString(b[:8]) + "…"
+	}
+	return hex.EncodeToString(b)
 }
