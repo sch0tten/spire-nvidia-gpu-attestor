@@ -1,4 +1,4 @@
-# spire-nvidia-gpu-attestor
+# spire-tee-gpu-attestor
 
 SPIRE node attestors that issue a node identity only after the node's NVIDIA GPUs, and the confidential VM they run in,
 prove what they run. Experimental.
@@ -46,8 +46,8 @@ Details, and what is not validated yet: [VALIDATION.md](docs/VALIDATION.md).
 Linux archives (amd64, arm64) with checksums and signed build provenance:
 
 ```
-gh release download v0.2.0 -R sch0tten/spire-nvidia-gpu-attestor -p '*linux_amd64.tar.gz'
-gh attestation verify spire-nvidia-gpu-attestor_v0.2.0_linux_amd64.tar.gz -R sch0tten/spire-nvidia-gpu-attestor
+gh release download v0.2.0 -R sch0tten/spire-tee-gpu-attestor -p '*linux_amd64.tar.gz'
+gh attestation verify spire-nvidia-gpu-attestor_v0.2.0_linux_amd64.tar.gz -R sch0tten/spire-tee-gpu-attestor
 ```
 
 Or with Go 1.27 (the agents need Linux and cgo; servers and CLIs build anywhere):
