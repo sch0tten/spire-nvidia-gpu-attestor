@@ -17,6 +17,7 @@ package nvgpu
 import (
 	"bytes"
 	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/sha512"
 	"crypto/x509"
 	_ "embed"
@@ -26,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -34,6 +36,21 @@ const (
 	requestLen   = 37 // SPDM 1.1 GET_MEASUREMENTS request: 4 header + 32 nonce + 1 slot
 	signatureLen = 96 // raw ECDSA P-384 r || s
 	nonceLen     = 32
+	// measurementOpAll is the GET_MEASUREMENTS request's Param2 (measurement operation) that asks for every
+	// measurement block. 0 asks for the number of blocks and 1-0xFE for one block by index: a response to either is
+	// signed like any other but does not hold the device's measurements, so only this value is accepted.
+	measurementOpAll = 0xFF
+	// attrSignatureRequested is bit 0 of the request's Param1: the requester asks for a signed response. A device
+	// signs only when it is set, so a signed report without it is not one a device produced for this request.
+	attrSignatureRequested = 0x01
+)
+
+// The identity strings of the signed opaque data (chip, project, project SKU, chip SKU, driver version) become RIM
+// ids, selector values and parts of refusal reasons, so they are held to the characters of NVIDIA's RIM ids, and the
+// RIM ids built from them to the form the RIM service uses (pkg/refvals asks for no other).
+var (
+	identityForm = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
+	rimIDForm    = regexp.MustCompile(`^NV_[A-Za-z0-9_.-]{1,120}$`)
 )
 
 // Input bounds. NVML returns the report in an 8 KiB buffer (NVML_CC_GPU_ATTESTATION_REPORT_SIZE) and the attestation
@@ -64,9 +81,14 @@ var nvidiaRootPEM []byte
 
 // Evidence is what the agent sends for one GPU: the raw NVML attestation report and the PEM certificate chain
 // (leaf first) from nvmlDeviceGetConfComputeGpuCertificate's attestation chain.
+//
+// OCSP is optional: NVIDIA's OCSP responses for the chain's certificates between the leaf and the root, in chain
+// order, as the agent fetched them for this attestation (DER; pkg/nvocsp). Verify does not look at them; the
+// revocation check is pkg/gpuattest's, on the chain Verify returns.
 type Evidence struct {
-	Report    []byte `json:"report"`
-	CertChain []byte `json:"cert_chain"`
+	Report    []byte   `json:"report"`
+	CertChain []byte   `json:"cert_chain"`
+	OCSP      [][]byte `json:"ocsp,omitempty"`
 }
 
 // Result is a verified GPU: every field comes from signed data.
@@ -84,6 +106,10 @@ type Result struct {
 	Fwid          string
 	LeafSerial    string // serialNumber of the leaf (GSP FMC alias) certificate
 	DeviceID      string // serialNumber of the leaf's verified issuer (GSP BROM, the device identity): one per card
+	// Chain is the verified certificate chain: the leaf, the device identity certificate, NVIDIA's intermediate CAs
+	// and the pinned root (the verifier's own copy, whatever the evidence sent as its last certificate). The
+	// revocation check (pkg/nvocsp) is made on these certificates.
+	Chain []*x509.Certificate
 	// OpaqueFormat is the layout of the signed opaque data: legacy, or NVDAOD with its header version.
 	OpaqueFormat OpaqueFormat
 	// OpaqueVersion is the opaque-data version NVIDIA's SDK gates on: the NVDAOD header's major version, or in the
@@ -129,6 +155,13 @@ func parse(report []byte) (*parsed, error) {
 	}
 	if report[1] != 0xE0 {
 		return nil, fmt.Errorf("request code %#x is not GET_MEASUREMENTS", report[1])
+	}
+	if report[2]&attrSignatureRequested == 0 {
+		return nil, fmt.Errorf("request attributes %#x do not ask for a signature", report[2])
+	}
+	if report[3] != measurementOpAll {
+		return nil, fmt.Errorf("request measurement operation %#x does not ask for all measurements (%#x): a response "+
+			"to it does not hold the device's measurement blocks", report[3], measurementOpAll)
 	}
 	p := &parsed{nonce: report[4 : 4+nonceLen], measurements: map[int]string{}}
 	r := report[requestLen:]
@@ -255,6 +288,60 @@ func parseChain(chainPEM []byte) ([]*x509.Certificate, error) {
 	return certs, nil
 }
 
+// chainOf verifies certs (leaf first) to the pinned root and returns the chain found: leaf, device identity
+// certificate, intermediates, root.
+func (v *Verifier) chainOf(certs []*x509.Certificate) ([]*x509.Certificate, error) {
+	inter := x509.NewCertPool()
+	for _, c := range certs[1:] {
+		if !c.IsCA {
+			return nil, fmt.Errorf("non-CA certificate %q above the leaf", c.Subject)
+		}
+		inter.AddCert(c)
+	}
+	now := time.Now()
+	if v.Clock != nil {
+		now = v.Clock()
+	}
+	chains, err := certs[0].Verify(x509.VerifyOptions{
+		Roots: v.Roots, Intermediates: inter, CurrentTime: now,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("certificate chain to the NVIDIA root: %w", err)
+	}
+	chain := chains[0]
+	if len(chain) < 3 || chain[1].Subject.SerialNumber == "" { // leaf, device identity, ..., root
+		return nil, errors.New("certificate chain has no device identity certificate with a serial number")
+	}
+	// The device identity is a selector value, part of agent IDs and what allowed_gpu_devices compares.
+	if !identityForm.MatchString(chain[1].Subject.SerialNumber) {
+		return nil, fmt.Errorf("device identity %q: want 1-64 letters, digits, '.', '_' or '-'", chain[1].Subject.SerialNumber)
+	}
+	// Only the certificate that issued the leaf may be a device's. NVIDIA issues a device identity certificate as a
+	// CA certificate without a path length (the card issues its leaf with it at each boot), so the holder of one
+	// card's key could issue further CA certificates below it, each naming any device, and the certificate above
+	// the leaf would be one of those. Every device identity certificate carries a subject serial number and none of
+	// NVIDIA's CA certificates does, so a certificate with one further up means the chain runs through a device.
+	for _, c := range chain[2:] {
+		if c.Subject.SerialNumber != "" {
+			return nil, fmt.Errorf("certificate %q above the device identity certificate names a device (subject serial number %q): "+
+				"a device certificate may issue the leaf only", c.Subject.CommonName, c.Subject.SerialNumber)
+		}
+	}
+	return chain, nil
+}
+
+// VerifiedChain parses a GPU's certificate chain (PEM, leaf first) and verifies it to the pinned NVIDIA root, as
+// Verify does, without a report. It returns the chain Verify would put in Result.Chain, so that an agent asks
+// NVIDIA's OCSP responder about exactly the certificates the server will check.
+func (v *Verifier) VerifiedChain(chainPEM []byte) ([]*x509.Certificate, error) {
+	certs, err := parseChain(chainPEM)
+	if err != nil {
+		return nil, err
+	}
+	return v.chainOf(certs)
+}
+
 // Verify checks one GPU's evidence against expectedNonce (32 bytes) and returns its signed facts.
 func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 	p, err := parse(ev.Report)
@@ -272,6 +359,12 @@ func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 	if !ok {
 		return nil, errors.New("leaf key is not ECDSA")
 	}
+	// The report's signature is ECDSA P-384 over SHA-384, the one algorithm NVIDIA's devices use and the size the
+	// report's layout fixes (96 bytes). A key on another curve is refused rather than verified with a digest cut to
+	// that curve's size.
+	if pub.Curve != elliptic.P384() {
+		return nil, fmt.Errorf("leaf key is ECDSA %s, not P-384", pub.Curve.Params().Name)
+	}
 	digest := sha512.Sum384(p.signed)
 	rr := new(big.Int).SetBytes(p.sig[:48])
 	ss := new(big.Int).SetBytes(p.sig[48:])
@@ -280,31 +373,11 @@ func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 	}
 
 	// 2. chain to the pinned NVIDIA root (a root supplied in the chain is ignored)
-	inter := x509.NewCertPool()
-	for _, c := range certs[1:] {
-		if !c.IsCA {
-			return nil, fmt.Errorf("non-CA certificate %q above the leaf", c.Subject)
-		}
-		inter.AddCert(c)
-	}
-	now := time.Now()
-	if v.Clock != nil {
-		now = v.Clock()
-	}
-	chains, err := leaf.Verify(x509.VerifyOptions{
-		Roots: v.Roots, Intermediates: inter, CurrentTime: now,
-		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny},
-	})
+	chain, err := v.chainOf(certs)
 	if err != nil {
-		return nil, fmt.Errorf("certificate chain to the NVIDIA root: %w", err)
+		return nil, err
 	}
-	deviceID := ""
-	if len(chains[0]) >= 3 { // leaf, device identity, ..., root
-		deviceID = chains[0][1].Subject.SerialNumber
-	}
-	if deviceID == "" {
-		return nil, errors.New("certificate chain has no device identity certificate with a serial number")
-	}
+	deviceID := chain[1].Subject.SerialNumber
 
 	// 3. FWID: leaf certificate vs signed opaque data
 	certFwid, err := fwidFromCert(leaf)
@@ -331,7 +404,7 @@ func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 		// Hopper reports carry no chip-info field (live H100, driver 595.91.07, 2026-12-02). The chip then comes
 		// from the device identity certificate, which the chain above verified to the NVIDIA root
 		// ("GH100 A01 GSP BROM"), and NVIDIA names Hopper driver RIMs NV_GPU_DRIVER_GH100_<version>.
-		if chip = hopperChip(chains[0][1].Subject.CommonName); chip == "" {
+		if chip = hopperChip(chain[1].Subject.CommonName); chip == "" {
 			return nil, errors.New("report is missing a signed identity field (chip, project, SKU or driver version)")
 		}
 		driverRimPrefix = "NV_GPU_DRIVER_"
@@ -347,6 +420,7 @@ func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 		Fwid:          repFwid,
 		LeafSerial:    leaf.Subject.SerialNumber,
 		DeviceID:      deviceID,
+		Chain:         chain,
 		OpaqueFormat:  p.format,
 		OpaqueVersion: p.version,
 		Opaque:        make(map[uint16]OpaqueField, len(p.opaque)),
@@ -357,9 +431,23 @@ func (v *Verifier) Verify(ev Evidence, expectedNonce []byte) (*Result, error) {
 	if res.ChipInfo == "" || res.Project == "" || res.ProjectSKU == "" || res.ChipSKU == "" || res.DriverVersion == "" {
 		return nil, errors.New("report is missing a signed identity field (chip, project, SKU or driver version)")
 	}
+	for _, f := range []struct{ name, value string }{
+		{"chip", res.ChipInfo}, {"project", res.Project}, {"project SKU", res.ProjectSKU}, {"chip SKU", res.ChipSKU},
+		{"driver version", res.DriverVersion},
+	} {
+		if !identityForm.MatchString(f.value) {
+			return nil, fmt.Errorf("signed identity field %s is %q: want 1-64 of A-Z a-z 0-9 _ . - (it becomes part of "+
+				"a RIM id and of selectors)", f.name, f.value)
+		}
+	}
 	res.Arch = archFromChip(res.ChipInfo)
 	res.VbiosRimID = fmt.Sprintf("NV_GPU_VBIOS_%s_%s_%s_%s", res.Project, res.ProjectSKU, res.ChipSKU, suffix)
 	res.DriverRimID = fmt.Sprintf("%s%s_%s", driverRimPrefix, res.ChipInfo, res.DriverVersion)
+	for _, id := range []string{res.VbiosRimID, res.DriverRimID} {
+		if !rimIDForm.MatchString(id) {
+			return nil, fmt.Errorf("signed identity fields give the RIM id %q, which is not of NVIDIA's form", id)
+		}
+	}
 	return res, nil
 }
 

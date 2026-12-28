@@ -74,6 +74,7 @@ type Config struct {
 	DetailedRefusals bool   `hcl:"detailed_refusals"`
 	UncoveredBlocks  string `hcl:"uncovered_blocks"`
 	OwnerValues      string `hcl:"owner_values"`
+	GPUOCSP          string `hcl:"gpu_ocsp"`
 }
 
 // QuoteVerifier is what the plugin needs from pkg/tdx, so tests can substitute it.
@@ -231,10 +232,11 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 		return nil, nil, fmt.Errorf("plugin_data: %s required", strings.Join(missing, ", "))
 	}
 	gs := serverkit.GPUSettings{ReferenceValues: c.ReferenceValues, MinGPUs: c.MinGPUs, UncoveredBlocks: c.UncoveredBlocks,
-		OwnerValues: c.OwnerValues}
+		OwnerValues: c.OwnerValues, OCSP: c.GPUOCSP}
 	if err := gs.Check(); err != nil {
 		return nil, nil, err
 	}
+	warnings = append(warnings, gs.Warnings()...)
 	var allowedMRTD map[string]bool
 	switch {
 	case len(c.AllowedMRTDs) > 0 && c.AllowAnyMRTD:
@@ -436,6 +438,7 @@ func (p *Plugin) appraise(cfg *configured, ch []byte, ev *evidence.TDXEvidence) 
 		devices = append(devices, gpu.Facts.DeviceID)
 	}
 	serverkit.LogUncovered(p.logger, g.GPUs)
+	serverkit.LogOCSP(p.logger, g.GPUs)
 	if st := r.Statuses(); r.TCBStatus != tdx.StatusUpToDate || r.QETCBStatus != tdx.StatusUpToDate ||
 		(r.TDXModuleTCBStatus != "" && r.TDXModuleTCBStatus != tdx.StatusUpToDate) {
 		p.logger.Info("TDX platform accepted with a TCB status other than UpToDate (allowed_tcb_statuses)",

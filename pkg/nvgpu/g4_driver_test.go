@@ -6,7 +6,8 @@ import (
 )
 
 // The second GCP G4 card (testdata/fixtures/gpu/g4-se-drv*: VBIOS 98.02.AF.00.0D), captured in one VM, before and after
-// replacing driver 595.91.07 with 620.70.10 (2026-12-02). The only REAL NVDAOD report in the fixture set.
+// replacing driver 595.91.07 with 620.70.10 (2026-12-02). The first REAL NVDAOD report of the fixture set; the second,
+// from an H100, is in hopper_nvdaod_test.go.
 const (
 	g4Drv595 = "g4-se-drv595-c01"
 	g4Drv620 = "g4-se-drv620-c01"

@@ -1,0 +1,15 @@
+{
+ "time": "2026-12-28T03:39:14.703323169Z",
+ "attestor": "nvidia_gpu",
+ "mode": "live",
+ "challenge": "f2ea5331de7d64fc0b72246be169a32a3a9b7e5cbde55a9517f11bb384df54e3",
+ "spiffe_id": "spiffe://example.org/spire/agent/nvidia_gpu/8a558f81b57a161251bb787122c6b4d9",
+ "reattestable": true,
+ "refused": false,
+ "duration": "316ms",
+ "collect_ms": 296,
+ "ocsp": "stapled",
+ "ocsp_ms": 261,
+ "tls": "TLS 1.3",
+ "tls_group": "X25519MLKEM768"
+}

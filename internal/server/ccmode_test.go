@@ -158,7 +158,17 @@ func TestCCModeDevtoolsEvidenceIsGenuine(t *testing.T) {
 		}
 	}
 	on, dt := facts["maxq-on-01"], facts["maxq-devtools-01"]
-	strip := func(r *nvgpu.Result) nvgpu.Result { c := *r; c.Measurements = nil; return c }
+	// the verified chain is the same card's under the same NVIDIA CAs: equal from the device identity certificate up
+	// (the leaf is issued by the card at each boot)
+	if len(on.Chain) != len(dt.Chain) || len(on.Chain) < 3 {
+		t.Fatalf("chains of %d and %d certificates", len(on.Chain), len(dt.Chain))
+	}
+	for i := 1; i < len(on.Chain); i++ {
+		if !on.Chain[i].Equal(dt.Chain[i]) {
+			t.Errorf("chain certificate %d differs between the two modes", i)
+		}
+	}
+	strip := func(r *nvgpu.Result) nvgpu.Result { c := *r; c.Measurements, c.Chain = nil, nil; return c }
 	if !reflect.DeepEqual(strip(on), strip(dt)) {
 		t.Errorf("signed identity facts differ:\n on       %+v\n devtools %+v", strip(on), strip(dt))
 	}

@@ -59,6 +59,8 @@ type Config struct {
 	UncoveredBlocks string `hcl:"uncovered_blocks"`
 	// "fallback" (default) or "supplement" for owner values next to NVIDIA's VBIOS value (as for nvidia_gpu_snp).
 	OwnerValues string `hcl:"owner_values"`
+	// "off" (default), "accept" or "require" for NVIDIA's OCSP responses stapled by the agent (as for nvidia_gpu_snp).
+	GPUOCSP string `hcl:"gpu_ocsp"`
 }
 
 type configured struct {
@@ -121,7 +123,7 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 		return nil, nil, errors.New("plugin_data: reference_values required")
 	}
 	gs := serverkit.GPUSettings{ReferenceValues: c.ReferenceValues, MinGPUs: c.MinGPUs, UncoveredBlocks: c.UncoveredBlocks,
-		OwnerValues: c.OwnerValues}
+		OwnerValues: c.OwnerValues, OCSP: c.GPUOCSP}
 	if err := gs.Check(); err != nil {
 		return nil, nil, err
 	}
@@ -148,7 +150,7 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 	if err != nil {
 		return nil, nil, err
 	}
-	return &configured{core.TrustDomain, ga, devices, c.DetailedRefusals}, []string{NoTEEWarning}, nil
+	return &configured{core.TrustDomain, ga, devices, c.DetailedRefusals}, append([]string{NoTEEWarning}, gs.Warnings()...), nil
 }
 
 // Configure applies plugin_data atomically.
@@ -250,6 +252,7 @@ func (p *Plugin) appraise(cfg *configured, ch []byte, ev *evidence.GPUOnlyEviden
 		devices = append(devices, d)
 	}
 	serverkit.LogUncovered(p.logger, g.GPUs)
+	serverkit.LogOCSP(p.logger, g.GPUs)
 	values := append([]string{"tee:none"}, g.Selectors...) // gpu:device:<serial> per card is among them
 	sort.Strings(values)
 	return &nodeattestorv1.AgentAttributes{

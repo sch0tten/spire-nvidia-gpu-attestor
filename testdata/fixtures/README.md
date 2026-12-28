@@ -5,7 +5,8 @@ Real attestation evidence, from two sources:
   certificate chains, AMD SEV-SNP reports from an EPYC 8124P (Siena) host with their VCEK/ASK/ARK, and the owner
   reference values used to appraise them;
 - rented Google Cloud Confidential VMs (2026-12-02): Intel TDX quotes with Intel's collateral and NVIDIA H100 evidence
-  from two `a3-highgpu-1g` VMs, and RTX PRO 6000 Blackwell Server Edition evidence from two `g4-standard-48` VMs.
+  from two `a3-highgpu-1g` VMs, and RTX PRO 6000 Blackwell Server Edition evidence from two `g4-standard-48` VMs; and
+  a third `a3-highgpu-1g` VM (2026-12-28) for the revocation check of v0.3.0.
 
 `manifest.json` gives each capture's provenance (board, firmware, host, date, how it was captured) and the SHA-256 of
 every file; the tests verify the whole set against it before using any of it, and fail, never skip, when it is missing
@@ -60,6 +61,27 @@ VM A with driver 580.178.04 and VM B with driver 595.91.07, same VBIOS 96.00.db.
   CRL) from `tdx-collateral fetch`, Intel-signed public data, current until 2027-01-01T18:41:07Z. The tests verify
   the real quotes against it at their recording times, so they pass in any year.
 
+**Intel TDX + H100, the v0.3.0 run** (2026-12-28, VM C: a third `a3-highgpu-1g`, another host and another card,
+device identity 411BD76F072D8A0922, the same VBIOS, driver 595.112.07; servers, agents and tools built from the
+v0.3.0 sources, SPIRE v1.16.0; the VM was deleted after 17 minutes):
+- `gpu/h100-595112-c01`: the card's standalone capture (`attest-probe -raw`). Its report is in NVIDIA's NVDAOD 2.0
+  layout with field 37 = min-SVN 4: the first Hopper NVDAOD report here (the two earlier H100 captures are legacy).
+  Against the two earlier cards one more measurement block differs (block 35), so the tests build synthetic values
+  for this card on their own (`internal/testrefs`, `HopperC`).
+- `e2e-gcp/c595-{tdx,gpu}-ocsp-01`: live attestations whose evidence carries NVIDIA's OCSP responses, fetched at
+  attestation time by the code path an agent with `gpu_ocsp = true` runs, admitted by a server with
+  `gpu_ocsp = "require"`: `selectors.txt` has `gpu:ocsp:good`. `result.json` also records the TLS version and key
+  exchange group of the attestation RPC.
+- `e2e-gcp/c595-{tdx,gpu}-plain-01`: the same seconds earlier without responses, admitted by a server with
+  `gpu_ocsp = "accept"`, without that selector.
+- `e2e-gcp/c595-{tdx,gpu}-ocsp-old-01`: evidence the live server **refused**: a fresh quote and GPU report with the
+  genuine responses of an earlier attestation. `result.json` holds the refusal; there is no `selectors.txt`.
+- Each admitted group carries the live `server.conf`. The tests replay all six under those policies with synthetic
+  values that leave block 10 uncovered, as NVIDIA's RIMs did live, and compare every selector and the refusal text
+  with the live server's.
+- `intel-2026-12-28/00806f050000.json`: the collateral the live server loaded (current until 2027-01-27T02:34:26Z).
+- `ocsp/h100-595112-c01/`: responses for the standalone capture, fetched inside the VM (see the next section).
+
 **G4 Blackwell** (`g4-standard-48`, plain AMD SEV: no SNP report device, so only the GPU-only attestor applies; GPU
 CC mode on), two VMs and two cards:
 - `gpu/g4-se-c01` and `gpu/g4-se-ready-c01` (us-east5-a): an RTX PRO 6000 Blackwell Server Edition (VBIOS
@@ -75,21 +97,50 @@ CC mode on), two VMs and two cards:
   header 2.0, a value type on every field, field 37 = min-SVN 3. The VBIOS measurements are the same under both
   drivers.
 
+## Vendor revocation data (v0.3.0)
+
+Fetched on 2026-12-28 with this repository's CLIs from the vendors' public services, as served, for the revocation
+checks of docs/DESIGN.md §14. Both are vendor-signed public data.
+
+- `amd-crl/{milan,genoa,turin}.crl`: AMD's certificate revocation lists (`snp-crl fetch`), each signed by the product
+  line's ARK, issued 2026-11-24 and current until 2027-01-09T01:00:00Z. Genoa's list names one certificate (serial
+  0x020001, revoked 2022-10-31), an earlier Genoa ASK; the ASK of the SNP fixtures (serial 0x020002) is not on it. The
+  lab host's Siena chip is signed under Genoa's ARK and ASK, so Genoa's list is the one its tests use.
+- `ocsp/<capture>/` (`se-c01`, `maxq-c01`, `h100-580-c01`, `g4-se-drv620-c01`): NVIDIA's OCSP responses
+  (`nvgpu-ocsp check -o`) for the chain of the GPU capture of that name: `gpu0-0.ocsp` for the device identity
+  certificate, `gpu0-1.ocsp` and `gpu0-2.ocsp` for the two NVIDIA CAs above it, asked with the nonce in
+  `ocsp-nonce.hex`, which is the OCSP nonce derived from the capture's own nonce. All state `good` and are valid for
+  24 hours from 2026-12-28T02:11Z. `ocsp/h100-595112-c01/` holds the same for the third H100, fetched from inside
+  its VM at 03:39Z.
+- `ocsp/e2e-v2-both-mb-02/`, `ocsp/e2e-gcp-a580-gpu-01/`, `ocsp/e2e-gcp-b595-tdx-01/`: the responses an agent with
+  `gpu_ocsp = true` would have stapled in three of the recorded attestations (one per attestor; `gpu<N>-<M>.ocsp` is
+  GPU N's response for certificate M+1 of its chain), asked with the nonce those attestations' challenges derive. They
+  were fetched weeks after the attestations were recorded, which the CPU reports allow because they do not commit to
+  the responses (DESIGN §14.2). The tests staple them into the recorded evidence and replay it at the manifest's
+  `verify_time`, inside the responses' validity; other tests move the clock past it and expect the refusal. The
+  recordings of the v0.3.0 run (above) need none of this: their responses were stapled live.
+
+A response names the certificate it is about by serial number, which is the device identity the capture's chain
+already carries; the responder certificates inside are NVIDIA's. No revoked NVIDIA certificate is among the fixtures:
+the responder stated `good` for every certificate asked about.
+
 ## Synthetic evidence
 
 The `nvidia_gpu_tdx` tests also use go-tdx-guest's own Intel-signed sample quote and collateral (from its module, not
-copied here) and quotes and collateral made by a SYNTHETIC Intel-shaped PKI (`internal/tdxtest`: Intel's names, our
-keys, refused under the real Intel root), generated in memory, for the cases real evidence cannot show (other TCB
-statuses, revoked certificates, DEBUG or MIGRATABLE TDs). Hostile GPU reports that are validly signed come from a
-synthetic NVIDIA-shaped device PKI (`internal/bttest`), also generated in memory.
+copied here) and quotes and collateral made by a SYNTHETIC Intel-shaped PKI (`internal/tdxtest`: Intel's names, the
+test's own keys, refused under the real Intel root), generated in memory, for the cases real evidence cannot show
+(other TCB statuses, revoked certificates, DEBUG or MIGRATABLE TDs). Hostile GPU reports that are validly signed, and
+since v0.3.0 OCSP responses of every kind NVIDIA's responder would not send (revoked, unknown, expired, signed by the
+wrong party), come from a synthetic NVIDIA-shaped device PKI with its own responder (`internal/bttest`), also
+generated in memory.
 
 ## Why device identifiers are published unmasked
 
 The fixtures carry hardware identifiers, kept exactly as captured:
-- NVIDIA GPU certificate serial numbers and device identities: the author's two lab boards, the two H100s and the two
-  RTX PRO 6000 cards of the Google Cloud VMs;
+- NVIDIA GPU certificate serial numbers and device identities: the author's two lab boards, the three H100s and the
+  two RTX PRO 6000 cards of the Google Cloud VMs;
 - the AMD chip ID of the lab EPYC host, in the SNP report and its VCEK;
-- Intel PCK certificates and the platform identity they carry (PPID, FMSPC, PCE ID) of the two Google TDX hosts, in
+- Intel PCK certificates and the platform identity they carry (PPID, FMSPC, PCE ID) of the three Google TDX hosts, in
   the quotes; the agent IDs in `result.json` are hashes of a PPID and the GPU identities.
 
 They are published unmasked because:

@@ -1,13 +1,14 @@
-# Design — nvidia_gpu_snp, nvidia_gpu_tdx and nvidia_gpu node attestors (v0.2.0)
+# Design — nvidia_gpu_snp, nvidia_gpu_tdx and nvidia_gpu node attestors (v0.3.0)
 
 Facts and structure. Three SPIRE node attestors share one GPU half (`pkg/gpuattest`: verification, reference values,
 `gpu:*` selectors) and differ in the CPU evidence:
 - `nvidia_gpu_snp`: an AMD SEV-SNP report (§1-§10; v0.1.0, 2026-12-01);
 - `nvidia_gpu`: no CPU TEE, `tee:none` (§11; v0.2.0);
 - `nvidia_gpu_tdx`: an Intel TDX quote (§12; v0.2.0).
-§13 (min-SVN records and NVIDIA's NVDAOD opaque-data layout) applies to all three. Everything §1 says about the GPU
-evidence, reference values, owner enrolment and CC mode holds for all three; §11 and §12 state what their own pass
-proves. The known limits of all three are listed together at the end of §1 ("Limits").
+§13 (min-SVN records and NVIDIA's NVDAOD opaque-data layout) applies to all three, and so does the NVIDIA half of §14
+(revocation, v0.3.0: NVIDIA's OCSP for the GPU certificates in all three, AMD's CRL in `nvidia_gpu_snp`). Everything
+§1 says about the GPU evidence, reference values, owner enrolment and CC mode holds for all three; §11 and §12 state
+what their own pass proves. The known limits of all three are listed together at the end of §1 ("Limits").
 
 Status: `nvidia_gpu_snp` ran live in SPIRE v1.16.0 (milestone 2, 2026-11-30: agents inside SEV-SNP guests on an EPYC
 8124P Siena with both RTX PRO 6000 Blackwell boards, alone and together). A separate, AI-assisted adversarial review (battle
@@ -17,7 +18,8 @@ then ran live in a measured-boot SEV-SNP guest whose launch measurement names it
 through the dm-verity root hash on that command line, its root filesystem (§1 "Shown live"). `nvidia_gpu` and
 `nvidia_gpu_tdx` ran live on 2026-12-02 on Google Cloud: two TDX Confidential VMs with an H100 each (§11, §12) and,
 GPU-only, two G4 Confidential VMs with an RTX PRO 6000 Blackwell Server Edition (§11, §13). Recordings of all these runs
-are test fixtures (§10).
+are test fixtures (§10). v0.3.0 adds the two revocation checks (§14) and the fixes of an AI-assisted security audit of
+v0.2.0 (docs/REVIEWS.md); where its code ran live is in docs/VALIDATION.md.
 
 The plugins verify attestation evidence only: they do not enable confidential computing on any device, change device
 configuration or bypass any vendor check.
@@ -93,7 +95,10 @@ the measurement names.
   only the *reference values*.
 - Owner values are trust on first use: the enrolment day is the anchor. Values are per board SKU + VBIOS build, not
   per card: any card of the same SKU and VBIOS matches.
-- No revocation check (no NVIDIA OCSP, no AMD CRL) unless an offline snapshot is added later.
+- Revocation is checked only where the operator turns it on (§14, since v0.3.0), and then within stated limits:
+  `amd_crl` covers AMD's intermediate key (the ASK), not a single chip's VCEK; `gpu_ocsp` covers the GPU's device
+  identity certificate and NVIDIA's intermediate CAs with NVIDIA's signed, fresh statuses, where "good" means "not
+  revoked" and not "issued by NVIDIA". With both off (the default) no revocation status is consulted.
 - The binding covers the trust domain and the challenge, not the server instance and not the agent's SVID key (SPIRE's
   plugin API does not expose the CSR): a server of the *same* trust domain that relays a live challenge could still
   obtain the answer.
@@ -120,14 +125,14 @@ the measurement names.
     `devToolsMode` 1 (`nvidia-smi conf-compute -q` still prints "CC State: ON") and the card signs a report that passes
     every check but the appraisal: same device identity, chain, FWID, VBIOS and driver version, and the nonce and SNP
     binding hold. **Every signed opaque-data field is byte-identical to CC on** (`sys_enable_status` 0x0007,
-    `feature_flag` 0, `cpr_info` 0, …): no field we can read names the mode. The measurements differ in blocks 13 and
+    `feature_flag` 0, `cpr_info` 0, …): no field the plugin can read names the mode. The measurements differ in blocks 13 and
     16 (VBIOS) and 49, 50 and 54 (driver), the same in three captures over two launches. Refused live with
     `measurement mismatch in blocks [13 16 49 50 54]`.
   - What refuses devtools is the reference values. NVIDIA's driver RIM for 615.71.09 lists one value for blocks 49, 50
     and 54, the CC-on one, and driver values are vendor-only (§4), so an owner enrolment taken in devtools mode does not
     admit it either (`TestCCModeDevtoolsOwnerEnrolment`). That holds for this driver's RIM and this card: a RIM that
     listed the devtools digests as alternatives would admit devtools evidence, and the plugin would not notice. There is
-    no `gpu:cc_mode` selector because no signed field we can interpret carries the mode.
+    no `gpu:cc_mode` selector because no signed field the plugin can interpret carries the mode.
   - Not tested: CC off with a modified guest driver, the Server Edition in devtools mode, other drivers' RIMs,
     protected-PCIe and multi-GPU modes. A plain VM with no CPU TEE and CC forced by its driver gives the same
     measurements and opaque data as the SNP guest (`gpu/maxq-xeon-c09`), so the GPU evidence does not show the CPU TEE
@@ -138,12 +143,21 @@ the measurement names.
   halves the same string (an upper-case or trailing-dot spelling is another trust domain).
 - SNP checks: only debug and migration agent are refused among the policy bits (the rest is visible in `snp:policy`);
   `platform_info`, the current/committed TCB and a TCB floor are not checked; the pinned VCEK fixes `reported_tcb`.
-- SPDM header fields (version, request attributes, slot) are not pinned; the signature scheme is SPDM 1.1's. ECDSA
-  signatures are malleable: a second encoding of a report verifies, harmless because nothing uses report bytes as an
-  identity.
-- Identity strings from the signed opaque data (chip, project, SKU, versions) are checked for presence only; the
-  device identity is the subject serialNumber of the leaf's issuer, and any device under the NVIDIA Device Identity CA
-  is accepted (the GB20X intermediate is not pinned).
+- The signed SPDM request must be the one the agent half sends (since v0.3.0): GET_MEASUREMENTS with a signature
+  requested and all measurement blocks (operation 0xFF). The SPDM version byte and the slot are not pinned; the
+  signature scheme is SPDM 1.1's, and the leaf key must be ECDSA P-384. ECDSA signatures are malleable: a second
+  encoding of a report verifies, harmless because nothing uses report bytes as an identity.
+- Identity strings from the signed opaque data (chip, project, SKU, versions) must be present and, since v0.3.0, made
+  of letters, digits, `.`, `_` and `-` only (at most 64 characters), because they become selector values and RIM ids;
+  what they say is as trustworthy as the firmware that signed them. The device identity is the subject serialNumber of
+  the leaf's issuer, and any device under the NVIDIA Device Identity CA is accepted (the GB20X intermediate is not
+  pinned).
+- NVIDIA's device identity certificate is a CA certificate without a path length: the card issues its leaf with it at
+  every boot. Since v0.3.0 a chain may run through a certificate that names a device (a subject serial number)
+  directly above the leaf only, and the device identity is held to the same character set as the strings above.
+  Before, a holder of one card's device key could insert a CA certificate of their own under the device certificate
+  and have the server report any serial as the device (finding V2 in docs/REVIEWS.md). What remains is inherent: a
+  device key that was extracted, and that NVIDIA has not revoked, signs reports for its own card.
 - Not NVIDIA-supported configurations (e.g. CC mode on the Max-Q board; NVIDIA supports CC on the Server Edition) are
   the operator's choice; the plugin reports facts and the owner path never replaces NVIDIA's device identity or
   firmware signing.
@@ -151,24 +165,34 @@ the measurement names.
   GCP; §11). Hopper reports carry no chip-info field: the chip comes from the verified device identity certificate,
   accepted that way for GH100 only. Other chips have not been through this code.
 
-**Limits (all three attestors, v0.2.0).** Every known limit in one list; the details are in the section named.
-- *Roots and revocation.* NVIDIA's, AMD's and Intel's roots are pinned and cannot be configured. No revocation check for
-  NVIDIA device certificates (no OCSP) or AMD (no CRL); Intel's CRLs are checked, as fresh as the last collateral fetch
-  (§12).
+**Limits (all three attestors, v0.3.0).** Every known limit in one list; the details are in the section named.
+- *Roots.* NVIDIA's, AMD's and Intel's roots are pinned and cannot be configured.
+- *Revocation (§14).* Off unless configured. Intel's CRLs are always checked, as fresh as the last collateral fetch
+  (§12). AMD (`amd_crl`, `nvidia_gpu_snp`): the list names revoked intermediate keys only; AMD publishes no list of
+  revoked VCEKs, so a single compromised chip key is not caught, and the list is as fresh as the operator's last fetch.
+  NVIDIA (`gpu_ocsp`, all three): NVIDIA's responder answers "good" for a device serial it has never issued, so the
+  status adds "not revoked" to a chain that already verified and nothing more; the leaf certificate (issued by the
+  card itself at boot) has no status; the responder certificates are not themselves checked for revocation (they carry
+  ocsp-nocheck and are valid for years); the responses are not part of the CPU report's binding (they need no
+  binding: each carries NVIDIA's signature and this attestation's nonce); with `gpu_ocsp = "accept"` a node chooses
+  whether to be checked, so only `"require"`, or an entry that pins `gpu:ocsp:good`, enforces it. The agent's request
+  tells NVIDIA the card's serial, the time and the agent's address, and an agent with `gpu_ocsp = true` cannot attest
+  while NVIDIA's responder is unreachable. NVIDIA's reference values (RIMs) have their own signing chain and
+  revocation status, neither of which is checked (next item).
 - *Reference values.* Owner values are trust on first use and per board SKU + VBIOS, not per card. Vendor values are as
   trustworthy as the channel they came over: the RIM's XML signature is not checked (above).
 - *Min-SVN records (§13).* An owner supplement's min-SVN records are checked against NVIDIA's only for a name reused
   on another field (refused); the SDK's driver/VBIOS conflict rule covers NVIDIA's two RIMs only, and a supplement
   record on a field NVIDIA's values also set adds a second floor there. Records only add floors, never relax one.
 - *Owner supplements (§4)* never relax a vendor digest or floor, but they do turn an uncovered-block refusal into a
-  pass for the blocks they cover; such a node shows `gpu:coverage:supplemented`. Which driver first emits the NVDAOD layout is known only to lie after 615.71.09 (the lab boards' captures under it are legacy) and at or before 620.70.10.
+  pass for the blocks they cover; such a node shows `gpu:coverage:supplemented`. The opaque-data layout follows the driver release, and version order across driver branches does not predict it: legacy under 580.178.04, 595.91.07 and 615.71.09; NVDAOD 2.0 under 595.112.07 (an H100) and 620.70.10 (Blackwell) (§13).
 - *Binding.* The trust domain and the challenge are bound, not the server instance or the agent's SVID key: a server
   of the same trust domain that relays a live challenge could obtain the answer. No relay attack was attempted live.
-- *CC mode.* No signed field we can read carries the GPU's CC mode; devtools mode is refused only because its
+- *CC mode.* No signed field the plugin can read carries the GPU's CC mode; devtools mode is refused only because its
   measurements differ from the reference values (above).
 - *Selectors* are sets over all GPUs, and independent allow-lists admit their cross product (above).
-- *GPU parsing.* SPDM header fields are not pinned, identity strings are checked for presence only, the GB20X
-  intermediate is not pinned (above). Tested chips: GB202 and GH100.
+- *GPU parsing.* The SPDM version byte and slot are not pinned, identity strings are checked for their characters and
+  not their meaning, the GB20X intermediate is not pinned (above). Tested chips: GB202 and GH100.
 - *`nvidia_gpu_snp`.* A launch measurement names the guest image only for a measured direct boot, and the plugin cannot
   tell which kind it is given; `host_data` and an ID block do not change that. No SNP TCB floor; `platform_info` and
   the current/committed TCB are not checked; one offline VCEK per configuration (one chip and TCB, §5). A ban or
@@ -204,6 +228,8 @@ agent            TD = the trust domain both halves get from SPIRE (CoreConfigura
 agent → server   evidence {version, snp_report, gpus[]} (strict JSON: exact keys, each once)
 server           verify GPUs (nonce) → appraise each → verify SNP (report_data) → policy checks → selectors
 ```
+Since v0.3.0 a GPU entry may also carry `ocsp`, NVIDIA's stapled OCSP responses (§14). The field is optional, outside
+the binding hash, and the format number is unchanged: evidence without it is byte for byte what v0.2.0 agents send.
 GPU evidence without valid SNP evidence → no identity (tested with the S2a capture: Max-Q in a plain KVM guest on a
 Xeon, CC forced, no CPU TEE). An SNP report that commits to fewer, other or reordered GPUs, or to another trust domain
 → refused. Format 1 (M2) bound the challenge only; it is kept as `GPUNonceV1`/`SNPReportDataV1` to replay the
@@ -232,6 +258,7 @@ selectors (§12).
 | `gpu:vbios:<version>` | VBIOS version |
 | `gpu:device:<serial>` | one per card: its device identity (the subject serial of the NVIDIA-signed device identity certificate, upper-case hex), as `allowed_gpu_devices` (§11) spells it. All three attestors emit it (new for `nvidia_gpu_snp` in v0.2.0) |
 | `gpu:svn:<name>:<value>` | the runtime value of a min-SVN field, for each record with `includeInResult` (e.g. `gpu:svn:FSP_UCODE_MIN_SVN:<n>`); one per distinct value on the node; the floor itself is enforced by the record (§13) |
+| `gpu:ocsp:good` | every GPU's certificate chain carried NVIDIA's OCSP responses and all verified as good and fresh for this attestation (only with `gpu_ocsp = "accept"` or `"require"`, §14; v0.3.0) |
 
 Agent ID: `spiffe://<td>/spire/agent/nvidia_gpu_snp/<SNP report_id>` (per guest launch); `can_reattest = true`
 (decision 1, §8). Renewal re-attests with fresh evidence (seen live: every ~56 s with `agent_ttl = 2m`).
@@ -300,7 +327,8 @@ One offline VCEK/ASK/ARK set from files (the lab's offline store). go-sev-guest 
 Bergamo reports (CPUID model 0xA0 → product line "Unknown", which overrides `Options.Product`; go-sev-guest #184,
 #192); `pkg/snp` then uses the configured product with go-sev-guest's essential checks (built-in ARK/ASK pinned by
 byte equality, chain signatures, VCEK validity, report signature, VCEK HWID and TCB = report), not all of
-`verify.SnpAttestation`'s. Next: a per-chip/TCB store directory and optional KDS fetch.
+`verify.SnpAttestation`'s. Next: a per-chip/TCB store directory and optional KDS fetch. AMD's revocation list for the
+product line is an optional fourth file (`amd_crl`, §14).
 
 ## 6. Multi-GPU
 
@@ -363,6 +391,14 @@ and `gpu:endorser:owner` can both be present), never `gpu0`/`gpu1` positions, un
 9. **Wire format 2 before the first release.** Binding the trust domain changes the derivation; doing it before
    anything is published means no deployed agent speaks format 1. The M2 recordings are format 1 (§10).
 10. **Challenges expire after a minute** (`DefaultChallengeTimeout`; not a setting until someone needs one).
+11. **Revocation is opt-in, and the server stays offline** (v0.3.0, §14). Both checks default to off, so an upgrade
+    changes no verdict. The server reads AMD's list from a file and receives NVIDIA's statuses stapled by the agent; it
+    makes no network call in either case. The cost of that choice is stated in §14: the agent needs a route to
+    NVIDIA's responder, and what is asked of NVIDIA names the card. The designs it was weighed against are in §14.3.
+12. **`gpu_ocsp` has three server values, not two.** `"require"` is the enforcing mode. `"accept"` exists for the
+    rollout (servers first, then agents) and for fleets where only some nodes can reach NVIDIA; it is announced at
+    Configure because a node can avoid the check under it by stapling nothing. Stapled responses that do not verify
+    are refused in both modes: a node that presents a status is held to it.
 
 ## 9. Operational findings (M2 live test 2026-11-30, measured-boot run, GCP runs 2026-12-02)
 
@@ -407,8 +443,13 @@ minutes apart on 2026-12-01: `maxq-on-01` with GPU CC mode on (attested) and `ma
 collateral for their platform family. `testdata/fixtures/gpu/g4-se-c01` and `g4-se-ready-c01` are a Blackwell Server
 Edition's captures from a GCP G4 VM, before and after the ready state was set (§11, §13); `gpu/g4-se-drv595-c01` and
 `gpu/g4-se-drv620-c01` another card of that model under drivers 595.91.07 and 620.70.10, the second the first real
-NVDAOD report (§13). `testdata/fixtures/README.md` describes every set and why device identifiers are published
-unmasked.
+NVDAOD report (§13). `testdata/fixtures/amd-crl` holds AMD's revocation lists for Milan, Genoa and Turin, and
+`testdata/fixtures/ocsp` NVIDIA's OCSP responses for the chains of five captures and three of the recorded
+attestations, asked with the nonce each of those derives (§14). The run of 2026-12-28 (v0.3.0) added a third H100
+(`gpu/h100-595112-c01`, driver 595.112.07, the first Hopper NVDAOD report) and six live recordings of it
+(`e2e-gcp/c595-*`): attestations with NVIDIA's responses stapled at attestation time, the same without, and
+evidence the live server refused, each with the live server's configuration or refusal. `testdata/fixtures/README.md` describes every set and
+why device identifiers are published unmasked.
 
 ## 11. GPU-only attestor `nvidia_gpu` (no CPU TEE)
 
@@ -652,7 +693,7 @@ makes a platform OutOfDate takes effect at the next fetch. Platforms of another 
 **Tested (offline).** `pkg/tdx` on go-tdx-guest's Intel-signed sample (`testing/testdata`: `tdx_prod_quote_SPR_E4.dat`
 with the TCB info, QE identity and CRLs that `testing.TestGetter` serves): signatures, chain, CRLs and collateral pass;
 a body bit flip and expired collateral are refused. On the synthetic PKI (`internal/tdxtest`, labelled synthetic,
-Intel's names with our keys, refused under the pinned root): a full pass, wrong report_data, DEBUG, MIGRATABLE,
+Intel's names with the test's own keys, refused under the pinned root): a full pass, wrong report_data, DEBUG, MIGRATABLE,
 SEPT_VE_DISABLE clear, unknown attribute or XFAM bits, truncated, oversized and empty quotes, bit flips in the signed
 regions, a revoked PCK or intermediate, expired collateral, TCB statuses per level (platform, TDX module, QE; refused by
 default, accepted only when listed, Revoked never). `internal/tdxserver` with the real GPU fixtures and synthetic
@@ -688,6 +729,11 @@ pin, a new challenge, another trust domain, the other VM's RTMR pins, expired co
 - **RTMR0 and RTMR2 are per image build.** A boot entry (`Boot0004`), GRUB's filesystem UUIDs and the kernel command
   line's `root=PARTUUID=…` are measured, so the two images (driver 580 and 595 families) had different RTMR0-2 under
   the same MRTD. Pin them per image; MRTD alone names Google's TD firmware, not the image.
+- **MRTD changes on the provider's schedule.** The three VMs of 2026-12-02 had one MRTD. The VM of 2026-12-28 (the
+  same machine type, zone and image family) had another, so a server still pinned to the earlier value refuses it
+  (`internal/tdxserver` `TestV030EarlierMRTDPinRefusesTheNewFirmware`). The cause was not determined; a TD firmware
+  update by the provider is the likely one. `allowed_mrtds` therefore needs every firmware measurement the fleet may
+  boot with, and a way to learn of a new one before the nodes that boot with it are refused.
 
 | selector (type `nvidia_gpu_tdx`) | meaning |
 |---|---|
@@ -771,7 +817,11 @@ the floor of 3 (`gpu/g4-se-drv595-c01`, `gpu/g4-se-drv620-c01`; `TestG4DriverDec
 `TestG4_DriverUpgradeMeetsMinSVN`). Its VBIOS measurements are identical under both drivers. So the layout is the
 driver's, and the remedy for the refused card is a driver upgrade, not an exception. Which driver first emits NVDAOD
 is known only to come after 615.71.09 (the lab Blackwell captures under it are legacy) and no later than 620.70.10
-(615.71.10 also has a Blackwell driver RIM; not tested). That card's
+(615.71.10 also has a Blackwell driver RIM; not tested). On Hopper it was seen on 2026-12-28: an H100 under driver
+595.112.07 reported NVDAOD 2.0 with field 37 = SVN 4, where H100s with the same VBIOS reported the legacy layout
+under 595.91.07 and 580.178.04 (`gpu/h100-595112-c01`, `TestH100DriverDecidesTheOpaqueLayout`). The 595 branch thus
+changed layout in a later release than 595.91.07, while 615.71.09 is still legacy: the layout follows the driver
+release, not the version order across branches. NVIDIA's RIMs for that H100 carry no min-SVN record. That G4 card's
 own VBIOS RIM has no min-SVN record, so it passes NVIDIA's values under either driver; live with 620.70.10 and NVIDIA's
 real RIMs, the `nvidia_gpu` attestor attested it (24/24, five refusal cases refused, the real spire-agent attested).
 Not a bypass: with NVIDIA's values the card is refused, with the reason. An operator who accepts such a card
@@ -781,7 +831,8 @@ the GPU-only attestor ran that way on the first G4 VM, the 98.02.C4.00.02 card (
 VBIOS RIM the converter could not read before §13; driver RIM 22/22; 24 live attestations per phase, ready state unset
 and set, the refusal cases refused).
 
-**Tested.** One real NVDAOD report is in the fixtures (`gpu/g4-se-drv620-c01`, above); the other NVDAOD cases (every
+**Tested.** Two real NVDAOD reports are in the fixtures (`gpu/g4-se-drv620-c01`, Blackwell, and `gpu/h100-595112-c01`,
+Hopper, above); the other NVDAOD cases (every
 refusal) are validly signed reports of the synthetic device PKI (`internal/bttest`) built from real captures, and every RIM in the tests is synthetic XML in
 NVIDIA's shape with made-up floors (`internal/testrefs.RIMDoc`). `pkg/nvgpu`: both layouts give the same facts
 (Blackwell and the Hopper path), value types are kept, header profile ≠ 0, version 3, a header cut short, entries cut
@@ -793,3 +844,312 @@ rules (at and above the floor, below, value type, size, missing, legacy, conflic
 with the reason with one, through the production `nvidia_gpu` plugin as well; synthetic NVDAOD reports pass at and
 above the floor with their `gpu:svn` selector and are refused below it, on value type 0x86 or 0, on 1 or 3 bytes and
 when field 37 is missing. Fuzz targets: `FuzzParseOpaque`, `FuzzSignedNVDAOD`, `FuzzConvertRIM`, `FuzzParseRefs`.
+
+## 14. Revocation (v0.3.0)
+
+Until v0.3.0 a certificate chain that verified to a vendor root was accepted whatever the vendor had since said about
+it (except Intel's, whose CRLs are part of the TDX collateral, §12). v0.3.0 adds the two checks the vendors make
+possible, both optional and both off by default:
+
+| | `amd_crl` | `gpu_ocsp` |
+|---|---|---|
+| attestors | `nvidia_gpu_snp` | all three |
+| vendor source | AMD's certificate revocation list for the product line, on the Key Distribution Service | NVIDIA's OCSP responder, `https://ocsp.ndis.nvidia.com/` |
+| certificates covered | the ASK (the intermediate key that signs VCEKs) | per GPU: the device identity certificate and NVIDIA's intermediate CAs |
+| not covered | the chip's VCEK (AMD publishes no such list) | the leaf (issued by the card at boot), the pinned root |
+| who fetches, when | the operator, with `snp-crl fetch`, before the list's nextUpdate | the agent, at every attestation |
+| freshness | the list's validity window (46 days in the lists seen) | this attestation: the responses carry its nonce |
+| server network calls | none | none |
+| when the status is unavailable | every SNP attestation is refused once the list has expired | the agent's attestation fails; the server refuses under `"require"` |
+
+Neither check replaces a chain check; both run after the chain verified to the pinned root.
+
+### 14.1 AMD: `amd_crl`
+
+**What AMD publishes.** For each product line the ARK signs one CRL (RSASSA-PSS with SHA-384) at
+`https://kdsintf.amd.com/vcek/v1/<line>/crl`, the address in the ASK's CRL distribution point. It lists revoked
+intermediate certificates: the ASK that signs VCEKs and the ASVK that signs VLEKs. On 2026-12-28 the lists for Milan,
+Genoa and Turin were issued 2026-11-24 with nextUpdate 2027-01-09; Milan's and Turin's were empty, Genoa's named one
+certificate (serial 0x020001, revoked 2022-10-31), which is not the Genoa ASK that go-sev-guest embeds and every
+attestation must chain to (serial 0x020002). Siena and Bergamo chips are signed under the Genoa ARK and ASK, so the
+Genoa list covers them. AMD publishes no list of revoked VCEKs: a chip's key is derived from its TCB, and AMD answers a
+firmware compromise by raising the TCB, not by revoking keys one by one.
+
+**Which certificates the check is about.** Not simply the ones in `ask_path` and `ark_path`. For Milan, Genoa and
+Turin reports go-sev-guest verifies the VCEK against the ARK and ASK it carries for the product line and does not
+look at the certificates handed to it; only this plugin's Siena/Bergamo path compares the files with them. The chain
+that verifies a report is therefore the one the server carries for `amd_product`, and the revocation check is tied to
+it: the list must carry the signature of that ARK, and the certificate looked up is that ASK. With `amd_crl` set,
+`ark_path` and `ask_path` must be those two certificates and `vcek_path` must carry that ASK's signature; anything
+else is a configuration error. (Without `amd_crl`, files that differ give a warning: they are not what a report is
+verified against.) The pre-release review found the check anchored on the files alone, finding V1 in
+docs/REVIEWS.md.
+
+**What the server does.** With `amd_crl = "<file>"`:
+- at Configure the file is parsed (DER or PEM, at most 1 MiB, nothing after the list) and its signature verified with
+  the ARK of `amd_product`. The list must be a complete list of that ARK's revocations: a delta list, a list for one
+  distribution point, an entry about another issuer's certificate and an unknown critical extension are refused
+  (RFC 5280 §5.2). A list of another product line, a list signed by anything else, or a list that names the ASK,
+  whether or not that list is still current, is a configuration error and the server does not start;
+- at every attestation the list must be current (thisUpdate ≤ now < nextUpdate) and the ASK's serial must not be on
+  it. Otherwise the attestation is refused with `SNP revocation check: …`;
+- a list that has expired is a warning at Configure and a refusal at every attestation after it, like stale Intel
+  collateral (§12): the check fails closed. Configure also warns when the list expires within 7 days. Refreshing is a
+  fetch into a new file, `snp-crl check`, a move over the old file and a server restart. `snp-crl fetch` writes a
+  list that names the ASK and exits with an error, so that the list reaches the server and stops it.
+
+**What a pass adds.** AMD had not revoked the intermediate key of this product line when the list was issued, and the
+list is one AMD still stands behind. That is the event the list exists for: the compromise of an ASK, after which
+every VCEK chain under it is worthless.
+
+**What it does not cover.**
+- *A single chip.* A VCEK whose key was extracted from one machine stays valid until AMD's TCB for that product line
+  moves, and this plugin has no TCB floor (§1). The CRL does not change that.
+- *Freshness beyond the file.* A revocation AMD publishes today reaches the server at the operator's next fetch. The
+  window is the operator's fetch interval, bounded by the list's own nextUpdate.
+- *VLEK.* The plugin verifies VCEK chains only; the ASVK entries of the list are not looked at.
+- *The ARK.* A root cannot be revoked by its own list; it is pinned.
+
+**Tested, not validated.** The check ran on AMD's real lists (`testdata/fixtures/amd-crl`). `pkg/snp`: the lab's
+recorded report and chain pass under the Genoa list; the serial AMD revoked in 2022, presented as the ASK, is refused
+with AMD's revocation date; a list is refused under another product line's ARK, when it only carries the ARK's name
+over another key, with any changed byte, outside its validity window, in another PEM type, with data after it (PEM
+or DER), with an extension that changes its meaning and above the size bound; a certificate of another issuer is not
+covered by a list. The path go-sev-guest takes for Milan, Genoa and Turin is tested with that library's own recorded
+Milan attestation: it passes with Milan's chain and list, and is refused with another product line's files and list,
+with a self-made ARK and list, and with another certificate in the ASK file. `internal/server`: the recorded
+attestations pass through the production plugin with the list, an expired list refuses every one of them and warns at
+Configure, the configuration errors, and a server without `amd_crl` behaves as v0.2.0. `cmd/snp-crl`: fetch writes
+nothing it cannot verify, and writes a list that names the ASK. Fuzz target `FuzzParseCRL`. The check has not run in
+a live attestation: the lab's SEV-SNP host was not available for this release (docs/VALIDATION.md). No test has a
+list in which the ARK revokes the current ASK with AMD's signature: only AMD can sign one. The tests that need such a
+list place it past the signature check, or use the certificate AMD did revoke in 2022.
+
+### 14.2 NVIDIA: `gpu_ocsp`
+
+**What NVIDIA publishes.** An OCSP responder (RFC 6960) that answers one certificate per request. Observed on
+2026-12-28 for the chains of the lab boards and the Google Cloud cards: the request names the certificate by SHA-384
+hashes of its issuer's name and key and by its serial; the response is about 1 KiB, signed ecdsa-with-SHA384 by a
+responder certificate embedded in it, echoes the request's nonce, and is valid for 24 hours (`thisUpdate` = the time
+of the request, `nextUpdate` = 24 hours later). Each responder certificate is issued **directly by the CA that issued
+the certificate in question** (RFC 6960 §4.2.2.2), carries the OCSP-signing extended key usage, is not a CA, and has a
+lifetime of years:
+
+| certificate asked about | its issuer | responder seen |
+|---|---|---|
+| device identity (`GB20X A01 GSP BROM`) | NVIDIA GB202 Provisioner ICA 00000 | NVIDIA OCSP Responder L3 GB202 ICA 00000 |
+| NVIDIA GB202 Provisioner ICA 00000 | NVIDIA GB20X Identity | NVIDIA OCSP Responder L2 GB20X Identity |
+| device identity (`GH100 A01 GSP BROM`) | NVIDIA GH100 Provisioner ICA 1 | NVIDIA OCSP Responder L3 GH100 ICA1 Identity |
+| NVIDIA GH100 Provisioner ICA 1 | NVIDIA GH100 Identity | NVIDIA OCSP Responder L2 GH100 Identity |
+| NVIDIA GB20X Identity, NVIDIA GH100 Identity | NVIDIA Device Identity CA (the pinned root) | NVIDIA OCSP Responder L1-A 02 |
+
+**The exchange.**
+```
+agent, gpu_ocsp = true    after the GPU reports are collected, before the CPU report is requested:
+                          OCSP nonce = SHA-256("spire-nvidia-gpu-attestor/v2/ocsp-nonce" ‖ LV(GPU nonce))
+                          for every GPU, for every certificate C between its leaf and the root, with issuer I:
+                            POST <responder>   OCSPRequest{ CertID{SHA-384, H(I.subject), H(I.key), C.serial}, nonce }
+                            verify the response exactly as the server will (below); any failure fails the attestation
+                          gpus[i].ocsp = [response for the device certificate, …, response for the CA under the root]
+server, gpu_ocsp = accept | require
+                          per GPU, after its report and chain verified and before its firmware is appraised:
+                            verify gpus[i].ocsp against the chain the server itself verified, with the nonce the server
+                            derives from its own challenge
+                          all GPUs checked → selector gpu:ocsp:good
+```
+The GPU nonce is §2's, so the OCSP nonce commits to the trust domain and the server's challenge through it, under its
+own domain string; NVIDIA receives a hash from which neither can be recovered. One request is made per device
+certificate and one per distinct intermediate CA of an attestation (a node with one GPU makes three requests, with two
+GPUs of one family four, with eight ten). The agent gives one exchange 10 seconds and all of them 30, inside the
+server's one-minute challenge timeout.
+
+**What the server verifies** (`pkg/nvocsp`, the same function on the agent). For each certificate, in chain order:
+1. the response is a successful basic OCSP response, at most 4 KiB, and is byte for byte the DER encoding of what was
+   parsed from it. Go's `encoding/asn1` ignores the length of an explicit tag and elements after the ones it knows, and
+   the envelope around the signed data is not signed. Besides the signature, that envelope may hold the signature
+   algorithm without parameters and at most four certificates, each signed by the issuing CA or the CA's own; an
+   element that is no certificate, or a certificate of another issuer, is refused;
+2. it holds exactly one certificate status, and that status names this certificate: SHA-384, the hashes of the name
+   and the key of the issuer the server verified, and the serial. A response about the same serial under another CA,
+   about another serial, or with a second status is refused;
+3. the status is `good`. `revoked` is refused whatever the reason, **certificateHold included**, and so is `unknown`.
+   The status is one element, read by its tag: a response cannot carry two;
+4. the response carries exactly one nonce extension and it equals the nonce of this attestation; an unknown critical
+   extension is refused;
+5. `thisUpdate` and `producedAt` are not more than 5 minutes ahead of the server's clock, and `nextUpdate`, when
+   present, is still ahead;
+6. the signature is ecdsa-with-SHA384 with a P-384 key that belongs either to the issuer itself or to a certificate
+   embedded in the response (at most four) that the issuer signed directly, that names OCSP signing among its extended
+   key usages and that is valid now. No other path is accepted: not the device's own key, not a certificate issued by
+   the device (a device identity certificate is a CA), not a responder of another branch of NVIDIA's hierarchy, not
+   the root for a certificate the root did not issue.
+
+The responses of a GPU must be exactly as many as its chain has certificates between leaf and root (three in every
+chain seen; at most seven). With several GPUs it is all or none: evidence with responses for some GPUs only is
+refused. The check runs before the appraisal, so a revoked card is refused as revoked even when its firmware would
+also have been refused.
+
+**Server settings.**
+
+| `gpu_ocsp` | evidence without responses | evidence with responses |
+|---|---|---|
+| `"off"` (default) | as v0.2.0 | the responses are ignored, not even parsed beyond the wire bounds; no selector |
+| `"accept"` | admitted, no `gpu:ocsp:good` | every response must verify, or the node is refused; then `gpu:ocsp:good` |
+| `"require"` | refused | every response must verify, or the node is refused; then `gpu:ocsp:good` |
+
+Under `"accept"` the check is the node's choice: a node with a revoked card staples nothing and is admitted without
+the selector. `"accept"` therefore enforces revocation only through registration entries that pin `gpu:ocsp:good`,
+and Configure says so. `"require"` enforces it for every node of that server.
+
+**What `gpu:ocsp:good` proves.** For every GPU of the node, NVIDIA's responder for each CA in the chain stated, in a
+response made for this attestation, that the certificate that CA issued is not revoked: the card's device identity
+certificate and each NVIDIA CA above it up to the root.
+
+**What it does not prove.**
+- *That NVIDIA issued the device.* NVIDIA documents that its responder answers `good` for a device serial it does
+  not know when the issuer is valid (NVIDIA Attestation documentation, "OCSP responses"). The chain signature already
+  shows that NVIDIA issued the certificate; the status adds "not revoked", nothing else. This was read in NVIDIA's
+  documentation and not probed against the responder.
+- *Anything about the leaf.* The leaf (the GSP FMC alias certificate, issued by the card when it boots) has no OCSP
+  status; NVIDIA's own verifiers skip it as well. What the leaf attests is appraised through its FWID and the
+  measurements.
+- *That the responder is sound.* The responder certificates name ocsp-nocheck and are not checked for revocation, as
+  RFC 6960 allows; they are valid for three to four years (the five seen expire between 2027-11-13 and 2029-09-30).
+  A compromised responder key of a CA can state `good` for that CA's certificates until it expires or NVIDIA replaces
+  the CA.
+- *That NVIDIA's reference values are current.* RIM signing certificates have their own revocation status, which is
+  not checked (§1, limits).
+- *A choice about held certificates.* NVIDIA's own verifiers have an opt-in to accept a certificate whose status is
+  `revoked` with the reason `certificateHold`. This verifier has no such setting: a held certificate is refused.
+
+**Why the responses are outside the CPU binding.** The CPU report commits to the GPU reports and chains (§2), not to
+the stapled responses. They need no such commitment: each is NVIDIA's signed statement about a certificate, and it
+names this attestation through the nonce, so a response cannot be moved between attestations, and one made by anyone
+else for the same nonce says the same thing. Whoever relays the evidence can remove the responses, which `"require"`
+refuses and `"accept"` shows as a missing selector; nobody without NVIDIA's responder keys can add one. Keeping them
+out of the binding also keeps wire format 2 unchanged.
+
+**Costs.**
+- *Availability.* An agent with `gpu_ocsp = true` fails its attestation, initial or renewal, when the responder is
+  unreachable, slow or wrong. The failure is the agent's (`collect evidence: OCSP responses for the GPU certificates:
+  …`) and names the certificate. SPIRE re-attests on renewal (§3), so the dependency is permanent, not a boot-time one.
+- *Privacy.* Each request tells NVIDIA the certificate serial, which is the card's identity, with the agent's source
+  address and the time. `gpu_ocsp_url` can point the agent at a forwarding proxy (HTTPS only); a response is verified
+  by its signature wherever it came through.
+- *Size and time.* Three responses add about 4.3 KiB of base64 per GPU to the evidence. Round trips measured from the
+  development machine on 2026-12-28 took 70 to 215 ms per request. In the live run of that day (a Google Cloud VM,
+  docs/VALIDATION.md row 5) the three exchanges of one GPU took 244 to 318 ms together, median about 260 ms, which
+  raised the median attestation from 46 to 323 ms (`nvidia_gpu`) and from 84 to 349 ms (`nvidia_gpu_tdx`).
+- *The agent's trust in the network path.* None: redirects are followed over HTTPS and on the configured responder's
+  host only, at most three, so the request, which names the device, is not sent on to another host; a response over
+  4 KiB is not read, and nothing is accepted that does not verify under the pinned root.
+
+**Compatibility.** The field is optional and the wire format number is unchanged.
+
+| agent | server | result |
+|---|---|---|
+| v0.3.0, `gpu_ocsp` off | v0.2.0 or v0.3.0 | as before |
+| v0.2.0 | v0.3.0 `"off"` or `"accept"` | as before |
+| v0.2.0 | v0.3.0 `"require"` | refused: no responses |
+| v0.3.0, `gpu_ocsp = true` | v0.3.0 | checked under `"accept"` and `"require"`, ignored under `"off"` |
+| v0.3.0, `gpu_ocsp = true` | v0.2.0 | refused: the v0.2.0 decoder knows no `ocsp` key |
+
+So the order of a rollout is: servers to v0.3.0 with `"accept"`, agents to v0.3.0 with `gpu_ocsp = true`, then
+`"require"`.
+
+**Compared with NVIDIA's verifiers** (from reading their sources on 2026-12-27, with AI assistance; they were not run
+for this comparison). NVIDIA's Python verifier (nvtrust) checks the same certificates, skips the leaf and the root,
+sends a nonce and refuses `unknown` and `revoked`, with an opt-in for `certificateHold`; it does not check the
+response's validity window. NVIDIA's C++ attestation SDK fetches and caches responses and leaves acceptance to its
+policy layer. This implementation adds the validity window, the canonical-encoding rule and the all-or-none rule, has
+no hold opt-in and no cache, and moves the fetch to the agent so that the verifier stays offline.
+
+**Tested and validated.** `pkg/nvocsp`: every rule above on a synthetic device PKI with its own responder
+(`internal/bttest`), 56 cases on a single response, and on NVIDIA's real responses (`testdata/fixtures/ocsp`, eight groups):
+each verifies under the embedded root only, every single-bit change to a real response is refused, and the responder
+certificates are the ones in the table. `pkg/gpuattest`, `pkg/evidence`, the three agents (`internal/agenttest`) and
+`internal/crosscheck`: the setting matrix on all three attestors with recorded live attestations and the real
+responses fetched for their challenges, the refusals, the wire bounds, and the loop from each real agent plugin
+through a local responder to each real server plugin. Fuzz target `FuzzVerify`. A revoked certificate has only been
+seen in the synthetic PKI: NVIDIA's responder has stated `good` for every certificate asked about.
+
+Validated on one platform (docs/VALIDATION.md row 5: Google Cloud, Intel TDX, one H100; `nvidia_gpu_tdx` and
+`nvidia_gpu`, 2026-12-28, the v0.3.0 code): the three server modes, real spire-agents with `gpu_ocsp = true` through
+two renewals, a workload identity through a node entry on `gpu:ocsp:good`, and 27 refusals. The recordings of that
+run carry the responses the agent side stapled at attestation time; `internal/tdxserver`, `internal/gpuserver`
+(`TestV030*`) and `cmd/nvgpu-ocsp` replay them to the live server's selectors and to its refusal, word for word. Not
+run live: `nvidia_gpu_snp` with `gpu_ocsp`, and any Blackwell card (their responses in the fixtures were fetched
+after the attestations were recorded).
+
+### 14.3 The designs considered
+
+Since v0.1.0 the server has verified with no vendor service in its path: reference values and Intel's collateral are
+files the operator fetched beforehand. Revocation is the first check whose plain form breaks that, because the plain
+form is a verifier that asks the vendor about the certificate in front of it. The question for both vendors was
+therefore who asks, and when. What was weighed, and what decided it:
+
+**The GPU certificates.** NVIDIA states the status of one certificate per OCSP request, and an answer is valid for 24
+hours (§14.2).
+
+| design | in its favour | what decided |
+|---|---|---|
+| The server asks NVIDIA's responder at attestation time. NVIDIA's own verifiers work this way. | The agent does not change. NVIDIA sees the server's address, not each node's. | Not chosen. Every SPIRE server would need a route to NVIDIA at each attestation and renewal, and a server on an isolated network could not run the check at all. |
+| The statuses are fetched ahead of time and kept in a cache or a file, as reference values are. | The server stays offline. | Not chosen. A stored answer can be a day old and says nothing about this attestation, and whoever fills the store needs either the server's route to NVIDIA again or a list of every card before it attests. |
+| The agent asks, with a nonce derived from the server's challenge, and staples the answers to its evidence. The server verifies them offline. | The server stays offline, the status is as fresh as the attestation, and there is no store to keep. | Chosen (§8, decision 11). |
+
+Stapling is the idea TLS uses for the same problem, with the nonce added. It is sound although the agent is the party
+under suspicion: an answer is NVIDIA's signed statement about a named certificate, so the agent cannot make one, and
+the nonce ties it to this attestation, so the agent cannot reuse one. What the agent can do is leave the answers out,
+which is why the server has an enforcing mode (`"require"`) next to the rollout mode (§8, decision 12). The price is
+in §14.2, "Costs": the route to NVIDIA moves to the agent, which needs it at every attestation and renewal, and
+NVIDIA learns each node's address together with the card's serial unless the requests go through a proxy.
+
+**AMD's intermediate key.** AMD publishes one signed list per product line. It names intermediate keys only, is the
+same for every node and is valid for weeks (§14.1).
+
+| design | in its favour | what decided |
+|---|---|---|
+| The server downloads the list from AMD's Key Distribution Service, at start or on a timer. | No step for the operator. | Not chosen. The server would need a route to AMD, for a list that changes rarely and is valid for weeks. |
+| The operator fetches the list into a file with `snp-crl fetch`. The server verifies it at Configure and requires it to be current at every attestation. | The server stays offline, and the handling is the one Intel's collateral already has (§12). | Chosen. The cost: the file must be refreshed before it expires, or every SNP attestation is refused. |
+
+Stapling would add nothing here: the list does not name an attestation, so there is nothing for a nonce to bind.
+
+**Three smaller choices.**
+- *Off by default.* An upgrade changes no verdict; turning a check on is the operator's decision, with its costs.
+- *No soft failure.* Neither check turns into a pass when the status cannot be had: an agent with `gpu_ocsp = true`
+  sends no evidence without its answers, and an expired AMD list refuses every SNP attestation.
+- *No setting for held certificates.* NVIDIA's verifiers can be told to accept a certificate on hold; this verifier
+  refuses it (§14.2).
+
+## 15. The attestation in transit, and post-quantum cryptography
+
+**What carries the evidence.** The plugins open no network listener and make no connection to each other. Each is a
+child process of its SPIRE agent or server and talks to it over a local socket (go-plugin, gRPC). The evidence
+travels inside SPIRE's own `AttestAgent` RPC: TLS from the agent to the server, with the server authenticated by the
+trust bundle the agent was given and the agent not authenticated at all (it has no identity yet; the evidence is
+what stands for the node). From the node SVID on, SPIRE uses mutual TLS. The only connections the code of this
+repository opens are outbound HTTPS: the operator's tools to the vendors' services, and, with `gpu_ocsp = true`, the
+agent to NVIDIA's responder (§14.2).
+
+**What the verdict rests on.** Not on that channel. The evidence is signed by the hardware vendors' keys and bound
+to the server's challenge and trust domain (§2), so a party on the network path can neither alter it nor reuse it;
+it can read it, and so learn the device identities in it.
+
+**Post-quantum, stated exactly.**
+- *Key exchange of the attestation RPC: SPIRE's and Go's, and already hybrid.* SPIRE and `tools/attest-probe` are Go
+  programs, and Go's TLS offers the hybrid group X25519MLKEM768 by default. Measured on 2026-12-28 (docs/VALIDATION.md
+  row 5): every attestation against a SPIRE 1.16.0 server with default settings negotiated TLS 1.3 with
+  X25519MLKEM768, and a client offering classical groups only was served with P-384. With SPIRE's experimental
+  server setting `require_pq_kem = true` (accepted by 1.16.0 and 1.17.0) both attestors attested over
+  X25519MLKEM768, real 1.17.0 agents included, and the classical-only client was refused in the TLS handshake. The
+  plugins neither enable nor prevent this.
+- *Signatures of the evidence: classical, and not the plugins' to change.* NVIDIA signs device certificates, reports
+  and OCSP responses with ECDSA P-384; AMD signs the ARK and ASK with RSA-4096 (RSASSA-PSS) and the VCEK and report
+  with ECDSA P-384; Intel signs PCK certificates, quotes and collateral with ECDSA P-256. These keys live in the
+  vendors' hardware and PKIs. An attacker able to forge them defeats the attestation whatever protects the channel;
+  a post-quantum key exchange does not change that.
+- *SVIDs.* The key types of the identities SPIRE issues, post-quantum ones included where a SPIRE version offers
+  them, are SPIRE settings. The plugins return an agent ID and selectors and take no part in signing.
+
+So the accurate claim is: the plugins run unchanged under a SPIRE deployment that requires a post-quantum key
+exchange; the attestation evidence is as quantum-resistant as the vendors' signatures, which today are not.

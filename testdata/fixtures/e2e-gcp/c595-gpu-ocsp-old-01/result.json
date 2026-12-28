@@ -1,0 +1,14 @@
+{
+ "time": "2026-12-28T03:39:25.779288239Z",
+ "attestor": "nvidia_gpu",
+ "mode": "live",
+ "challenge": "e8a2904b445538aac4c88e4dc5db731d0ae918dc6277a9280da2e299e1eb09c4",
+ "refused": true,
+ "error": "nodeattestor(nvidia_gpu): attestation refused (ref 738dcd76): GPU 0 (device 411BD76F072D8A0922): revocation check: OCSP response 0, for \"GH100 A01 GSP BROM\" (serial 411BD76F072D8A0922): the response's nonce is not the one of this attestation (a response to another request)",
+ "code": "PermissionDenied",
+ "duration": "48ms",
+ "collect_ms": 34,
+ "ocsp": "from gpu-good-01",
+ "tls": "TLS 1.3",
+ "tls_group": "X25519MLKEM768"
+}

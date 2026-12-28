@@ -417,6 +417,69 @@ func HopperWithout(t testing.TB, blk int) refvals.Store {
 	return s
 }
 
+// H100C595 is the H100 of the v0.3.0 run (GCP, 2026-12-28; testdata/fixtures/gpu): a third card with the same VBIOS
+// (96.00.db.00.02) and driver 595.112.07.
+const H100C595 = "h100-595112-c01"
+
+// HopperC returns synthetic vendor values for the third H100 capture (H100C595): a VBIOS value of the non-zero blocks
+// whose digest is the same on all three captured cards (under three drivers), and a driver value, under the capture's
+// driver RIM id, of its other non-zero blocks. As with Hopper, the split is ours, not NVIDIA's.
+//
+// It differs from Hopper's split in one block: block 35 has one digest under drivers 580.178.04 and 595.91.07 and
+// another under 595.112.07, so here it belongs to the driver value. A store for one card only: it does not appraise
+// the two earlier cards.
+func HopperC(t testing.TB) refvals.Store {
+	t.Helper()
+	a, b, c := Facts(t, H100A580), Facts(t, H100B595), Facts(t, H100C595)
+	if c.VbiosRimID != a.VbiosRimID || c.DriverRimID == a.DriverRimID || c.DriverRimID == b.DriverRimID {
+		t.Fatalf("H100 captures: VBIOS %s / %s, drivers %s / %s / %s: want one VBIOS, three drivers",
+			a.VbiosRimID, c.VbiosRimID, a.DriverRimID, b.DriverRimID, c.DriverRimID)
+	}
+	vbios, driver := refvals.Value{}, refvals.Value{}
+	for idx, d := range c.Measurements {
+		switch {
+		case strings.Trim(d, "0") == "":
+		case a.Measurements[idx] == d && b.Measurements[idx] == d:
+			vbios[idx] = []string{d}
+		default:
+			driver[idx] = []string{d}
+		}
+	}
+	if len(vbios) == 0 || len(driver) == 0 {
+		t.Fatalf("H100 split for %s: %d VBIOS, %d driver blocks", H100C595, len(vbios), len(driver))
+	}
+	return refvals.Store{
+		refvals.VendorPrefix + c.VbiosRimID:  vbios,
+		refvals.VendorPrefix + c.DriverRimID: driver,
+	}
+}
+
+// HopperCWithout is HopperC with block blk removed from the value that covers it. With H100Block10 it has the gap
+// NVIDIA's real values had in the live run of 2026-12-28, so a replay under the live policy (uncovered_blocks =
+// "report") gives the live server's selectors exactly, gpu:coverage:partial included.
+func HopperCWithout(t testing.TB, blk int) refvals.Store {
+	t.Helper()
+	s := HopperC(t)
+	found := false
+	for _, v := range s {
+		if _, ok := v[blk]; ok {
+			delete(v, blk)
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no synthetic value for %s covers block %d", H100C595, blk)
+	}
+	return s
+}
+
+// HopperCLiveFile writes HopperCWithout(t, H100Block10): the synthetic stand-in for the reference values of the
+// 2026-12-28 live run.
+func HopperCLiveFile(t testing.TB) string {
+	t.Helper()
+	return writeNamed(t, HopperCWithout(t, H100Block10), "synthetic-vendor-h100-c-live.json")
+}
+
 // OwnerValue is an owner VBIOS value (owner/nvidia/rim/<VBIOS RIM id>) of the given blocks, with the capture's own
 // digests: what `nvgpu-refvals enroll -blocks ...` makes from that capture.
 func OwnerValue(t testing.TB, capture string, blocks ...int) refvals.Store {

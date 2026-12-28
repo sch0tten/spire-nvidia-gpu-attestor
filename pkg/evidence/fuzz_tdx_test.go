@@ -11,6 +11,9 @@ func FuzzDecodeTDX(f *testing.F) {
 	ok, _ := json.Marshal(TDXEvidence{Version: Version, TDXQuote: make([]byte, TDXQuoteMinSize),
 		GPUs: []nvgpu.Evidence{{Report: []byte("r"), CertChain: []byte("c")}}})
 	f.Add(ok)
+	stapled, _ := json.Marshal(TDXEvidence{Version: Version, TDXQuote: make([]byte, TDXQuoteMinSize),
+		GPUs: []nvgpu.Evidence{{Report: []byte("r"), CertChain: []byte("c"), OCSP: [][]byte{[]byte("o0"), []byte("o1")}}}})
+	f.Add(stapled)
 	f.Add([]byte(`{"version":2}`))
 	f.Add([]byte(`{"version":2,"gpus":null,"tdx_quote":""}`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
@@ -25,6 +28,7 @@ func FuzzDecodeTDX(f *testing.F) {
 			if len(g.Report) == 0 || len(g.Report) > nvgpu.MaxReportSize || len(g.CertChain) == 0 || len(g.CertChain) > nvgpu.MaxCertChainSize {
 				t.Fatal("DecodeTDX accepted an out-of-bounds GPU entry")
 			}
+			ocspInBounds(t, g)
 		}
 		_ = TDXReportData("td", make([]byte, ChallengeSize), ev.GPUs)
 	})

@@ -109,7 +109,7 @@ func serve(t *testing.T, p *Plugin) *harness {
 
 func stubbed(gpus []gpuFixture, res snp.Result) *Plugin {
 	p := New()
-	p.newSNP = func(*Config, func() time.Time) (snp.Verifier, error) { return stubSNP{res}, nil }
+	p.newSNP = func(*Config, func() time.Time) (snp.Verifier, []string, error) { return stubSNP{res}, nil, nil }
 	p.challenge = func() ([]byte, error) { return challenge, nil }
 	p.gpuNonceFor = func(_ string, _ []byte, i int) []byte {
 		if i < len(gpus) {

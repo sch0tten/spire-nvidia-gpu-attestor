@@ -36,7 +36,7 @@ type TDXEvidence struct {
 	GPUs     []nvgpu.Evidence `json:"gpus"`
 }
 
-var tdxWireKeys = map[string]bool{"version": true, "tdx_quote": true, "gpus": true, "report": true, "cert_chain": true}
+var tdxWireKeys = map[string]bool{"version": true, "tdx_quote": true, "gpus": true, "report": true, "cert_chain": true, "ocsp": true}
 
 // DecodeTDX parses a TDX challenge response with the same rules as Decode (size limit, exact keys each once, no
 // trailing data) and checks its shape: version, quote size, GPU count and per-GPU sizes. It verifies nothing
@@ -71,16 +71,8 @@ func decodeTDX(raw []byte) (*TDXEvidence, error) {
 	if len(ev.TDXQuote) < TDXQuoteMinSize || len(ev.TDXQuote) > TDXQuoteMaxSize {
 		return nil, fmt.Errorf("evidence: TDX quote is %d bytes (%d-%d)", len(ev.TDXQuote), TDXQuoteMinSize, TDXQuoteMaxSize)
 	}
-	if len(ev.GPUs) > MaxGPUs {
-		return nil, fmt.Errorf("evidence: %d GPUs, limit %d", len(ev.GPUs), MaxGPUs)
-	}
-	for i, g := range ev.GPUs {
-		if len(g.Report) == 0 || len(g.Report) > nvgpu.MaxReportSize {
-			return nil, fmt.Errorf("evidence: GPU %d report is %d bytes (1-%d)", i, len(g.Report), nvgpu.MaxReportSize)
-		}
-		if len(g.CertChain) == 0 || len(g.CertChain) > nvgpu.MaxCertChainSize {
-			return nil, fmt.Errorf("evidence: GPU %d chain is %d bytes (1-%d)", i, len(g.CertChain), nvgpu.MaxCertChainSize)
-		}
+	if err := checkGPUs(ev.GPUs); err != nil {
+		return nil, err
 	}
 	return ev, nil
 }
@@ -95,19 +87,10 @@ type TDXCollector interface {
 
 // CollectTDX builds the TDX evidence for a challenge from a server of trustDomain: GPUs first, then the quote
 // committing to them. The TDX agent plugin uses this one function.
-func CollectTDX(c TDXCollector, trustDomain string, challenge []byte) (*TDXEvidence, error) {
-	if len(challenge) != ChallengeSize {
-		return nil, fmt.Errorf("challenge is %d bytes, want %d", len(challenge), ChallengeSize)
-	}
-	if trustDomain == "" || len(trustDomain) > MaxTrustDomainLen {
-		return nil, fmt.Errorf("trust domain of %d bytes (1-%d)", len(trustDomain), MaxTrustDomainLen)
-	}
-	gpus, err := c.GPUEvidence(GPUNonce(trustDomain, challenge))
+func CollectTDX(c TDXCollector, trustDomain string, challenge []byte, opts ...Option) (*TDXEvidence, error) {
+	gpus, err := collectGPUs(c, trustDomain, challenge, opts)
 	if err != nil {
-		return nil, fmt.Errorf("GPU evidence: %w", err)
-	}
-	if len(gpus) == 0 {
-		return nil, errors.New("no GPU evidence collected")
+		return nil, err
 	}
 	q, err := c.TDXQuote(TDXReportData(trustDomain, challenge, gpus))
 	if err != nil {

@@ -97,6 +97,7 @@ func TestDecodeGPUOnlyHello(t *testing.T) {
 
 func FuzzDecodeGPUOnly(f *testing.F) {
 	f.Add([]byte(`{"version":1,"gpus":[{"report":"cg==","cert_chain":"Yw=="}]}`))
+	f.Add([]byte(`{"version":1,"gpus":[{"report":"cg==","cert_chain":"Yw==","ocsp":["bzA=","bzE="]}]}`))
 	f.Add([]byte(`{"version":1,"tee":"none"}`))
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		if h, err := DecodeGPUOnlyHello(raw); err == nil && (h.Version != GPUOnlyVersion || h.TEE != TEENone) {
@@ -113,6 +114,7 @@ func FuzzDecodeGPUOnly(f *testing.F) {
 			if len(g.Report) == 0 || len(g.Report) > nvgpu.MaxReportSize || len(g.CertChain) == 0 || len(g.CertChain) > nvgpu.MaxCertChainSize {
 				t.Fatal("DecodeGPUOnly accepted an out-of-bounds GPU entry")
 			}
+			ocspInBounds(t, g)
 		}
 	})
 }

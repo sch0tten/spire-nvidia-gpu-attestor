@@ -2,6 +2,9 @@ package tdx
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
@@ -9,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/url"
 	"os"
 	"sort"
@@ -29,7 +33,8 @@ const MaxBundleSize = 4 << 20
 
 // Bundle is one platform family's Intel collateral, saved from Intel's PCS (cmd/tdx-collateral fetch) so the server
 // never calls Intel during an attestation. Bodies are kept byte for byte: Intel signs the raw tcbInfo and
-// enclaveIdentity JSON inside them, and go-tdx-guest verifies those signatures (and the CRLs') at every attestation.
+// enclaveIdentity JSON inside them. Those signatures and the CRLs' are verified when the file is loaded, and again by
+// go-tdx-guest at every attestation.
 type Bundle struct {
 	Format    int    `json:"format"`
 	FetchedAt string `json:"fetched_at"` // RFC 3339, informational
@@ -187,9 +192,12 @@ func loadBundle(path string, roots *x509.CertPool) (*loaded, error) {
 	return l, nil
 }
 
-// check validates a bundle's shape and parses it. It does not verify Intel's signatures over the TCB info and QE
-// identity: go-tdx-guest does that at every attestation, with the same bytes. It does check that the issuer chains
-// lead to roots, so a wrong file fails at configuration rather than at the first attestation.
+// check validates a bundle's shape, verifies its signatures and parses it: the issuer chains lead to roots, Intel's
+// signatures over the TCB info and the QE identity verify with their chains' signing certificates, and each CRL is
+// signed by the CA it is for. go-tdx-guest verifies the same bytes again at every attestation; checking here makes a
+// file that was edited or damaged after the fetch fail at configuration (and in `tdx-collateral check`) rather than
+// at the first attestation (v0.3.0 audit, A5, docs/REVIEWS.md). Validity periods are not checked here: they depend
+// on the attestation clock (stale, and go-tdx-guest).
 func check(b *Bundle, roots *x509.CertPool) (*loaded, error) {
 	if b.Format != BundleFormat {
 		return nil, fmt.Errorf("collateral format %d, this version reads %d", b.Format, BundleFormat)
@@ -200,6 +208,8 @@ func check(b *Bundle, roots *x509.CertPool) (*loaded, error) {
 	if b.CA != "platform" && b.CA != "processor" {
 		return nil, fmt.Errorf("ca %q: want \"platform\" or \"processor\"", b.CA)
 	}
+	signers := map[string]*x509.Certificate{} // the signing certificate of each response's issuer chain
+	var rootCA *x509.Certificate              // the pinned root, as the issuer chains carry it
 	for _, r := range []struct {
 		name, want string
 		got        Response
@@ -220,9 +230,11 @@ func check(b *Bundle, roots *x509.CertPool) (*loaded, error) {
 			return nil, fmt.Errorf("%s: empty body", r.name)
 		}
 		if r.chain {
-			if err := checkIssuerChain(r.got.IssuerChain, roots); err != nil {
+			signer, root, err := checkIssuerChain(r.got.IssuerChain, roots)
+			if err != nil {
 				return nil, fmt.Errorf("%s issuer chain: %w", r.name, err)
 			}
+			signers[r.name], rootCA = signer, root
 		} else if r.got.IssuerChain != "" {
 			return nil, fmt.Errorf("%s: unexpected issuer chain", r.name)
 		}
@@ -236,6 +248,9 @@ func check(b *Bundle, roots *x509.CertPool) (*loaded, error) {
 	} {
 		if err := signedShape(d.body, d.key); err != nil {
 			return nil, fmt.Errorf("%s: %w", d.name, err)
+		}
+		if err := verifySigned(d.body, d.key, signers[d.name]); err != nil {
+			return nil, fmt.Errorf("%s: Intel's signature: %w", d.name, err)
 		}
 	}
 	l := &loaded{Bundle: *b}
@@ -261,7 +276,43 @@ func check(b *Bundle, roots *x509.CertPool) (*loaded, error) {
 	if l.rootCRL, err = x509.ParseRevocationList(b.RootCACRL.Body); err != nil {
 		return nil, fmt.Errorf("root_ca_crl: %w", err)
 	}
+	// The PCK CRL is issued by the PCK CA (the signing certificate of its issuer chain), the root CA CRL by the root.
+	if err := l.pckCRL.CheckSignatureFrom(signers["pck_crl"]); err != nil {
+		return nil, fmt.Errorf("pck_crl: not signed by the PCK CA of its issuer chain (%s): %w", signers["pck_crl"].Subject.CommonName, err)
+	}
+	if err := l.rootCRL.CheckSignatureFrom(rootCA); err != nil {
+		return nil, fmt.Errorf("root_ca_crl: not signed by the pinned root: %w", err)
+	}
 	return l, nil
+}
+
+// verifySigned verifies Intel's signature in a PCS body {"<key>": {...}, "signature": "<hex r||s>"}: ECDSA P-256 over
+// SHA-256 of the raw bytes of the value under key, with the signing certificate of the response's issuer chain. It is
+// what go-tdx-guest checks at every attestation, over the same bytes; signedShape has made sure there is one
+// spelling of each key.
+func verifySigned(body []byte, key string, signer *x509.Certificate) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return err
+	}
+	var sigHex string
+	if err := json.Unmarshal(top["signature"], &sigHex); err != nil {
+		return fmt.Errorf("the signature is not a string: %w", err)
+	}
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil || len(sig) != 64 {
+		return fmt.Errorf("the signature is not 64 bytes in hex (%d characters)", len(sigHex))
+	}
+	pub, ok := signer.PublicKey.(*ecdsa.PublicKey)
+	if !ok || pub.Curve != elliptic.P256() {
+		return fmt.Errorf("the signing certificate %q does not hold an ECDSA P-256 key", signer.Subject.CommonName)
+	}
+	digest := sha256.Sum256(top[key])
+	if !ecdsa.Verify(pub, digest[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
+		return fmt.Errorf("does not verify with the signing certificate %q: the document is not the one Intel signed "+
+			"(edited or damaged after the fetch)", signer.Subject.CommonName)
+	}
+	return nil
 }
 
 // signedShape refuses an Intel PCS body that is not exactly {"<key>": {...}, "signature": "<hex>"} with no repeated
@@ -289,8 +340,9 @@ func signedShape(body []byte, key string) error {
 	return nil
 }
 
-// checkIssuerChain: exactly two PEM certificates (signing certificate, root), the first verifying to roots.
-func checkIssuerChain(chain string, roots *x509.CertPool) error {
+// checkIssuerChain: exactly two PEM certificates (signing certificate, root); the root is one of the pinned roots and
+// the signing certificate verifies to them. It returns both.
+func checkIssuerChain(chain string, roots *x509.CertPool) (signer, root *x509.Certificate, err error) {
 	var certs []*x509.Certificate
 	rest := []byte(chain)
 	for {
@@ -300,24 +352,29 @@ func checkIssuerChain(chain string, roots *x509.CertPool) error {
 			break
 		}
 		if blk.Type != "CERTIFICATE" {
-			return fmt.Errorf("PEM block %q", blk.Type)
+			return nil, nil, fmt.Errorf("PEM block %q", blk.Type)
 		}
 		c, err := x509.ParseCertificate(blk.Bytes)
 		if err != nil {
-			return err
+			return nil, nil, err
 		}
 		certs = append(certs, c)
 	}
 	if len(certs) != 2 || len(bytes.TrimSpace(rest)) != 0 {
-		return fmt.Errorf("want two PEM certificates (signing, root), found %d", len(certs))
+		return nil, nil, fmt.Errorf("want two PEM certificates (signing, root), found %d", len(certs))
 	}
 	// Validity is checked at attestation time (go-tdx-guest, with the attestation clock); here only the chain.
-	_, err := certs[0].Verify(x509.VerifyOptions{Roots: roots, CurrentTime: certs[0].NotBefore.Add(time.Second),
-		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
-	if err != nil {
-		return fmt.Errorf("signing certificate does not chain to the pinned root: %w", err)
+	for i, c := range certs {
+		_, err := c.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: c.NotBefore.Add(time.Second),
+			KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s certificate does not chain to the pinned root: %w", [2]string{"signing", "root"}[i], err)
+		}
 	}
-	return nil
+	if err := certs[0].CheckSignatureFrom(certs[1]); err != nil {
+		return nil, nil, fmt.Errorf("signing certificate is not issued by the chain's root: %w", err)
+	}
+	return certs[0], certs[1], nil
 }
 
 // getter serves one bundle to go-tdx-guest in place of Intel's PCS: the URLs go-tdx-guest asks for map to the stored

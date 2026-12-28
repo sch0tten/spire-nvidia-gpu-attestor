@@ -21,6 +21,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -37,7 +39,55 @@ func main() {
 	if version.Asked("tdx-collateral", os.Args) {
 		return
 	}
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, trust.DefaultHTTPSGetter(), time.Now))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, newPCSGetter(&http.Client{}), time.Now))
+}
+
+// pcsTimeout bounds one request to Intel's PCS (connection, headers and body).
+const pcsTimeout = 30 * time.Second
+
+// pcsGetter fetches Intel's collateral for `fetch`: HTTPS only (redirects too), one attempt with a timeout, and a
+// bounded body. go-tdx-guest's default getter uses http.DefaultClient (no timeout, any redirect), reads a body of any
+// size and retries every failure for two minutes, a wrong FMSPC included. What is fetched is not trusted for having
+// come over this channel: Intel's signatures are verified before the file is written.
+type pcsGetter struct{ c *http.Client }
+
+var _ trust.HTTPSGetter = pcsGetter{}
+
+func newPCSGetter(c *http.Client) pcsGetter {
+	c.Timeout = pcsTimeout
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > 3 {
+			return errors.New("stopped after 3 redirects")
+		}
+		if req.URL.Scheme != "https" {
+			return fmt.Errorf("refusing a redirect to %s://%s: not HTTPS", req.URL.Scheme, req.URL.Host)
+		}
+		return nil
+	}
+	return pcsGetter{c}
+}
+
+// Get implements trust.HTTPSGetter.
+func (g pcsGetter) Get(u string) (map[string][]string, []byte, error) {
+	if pu, err := url.Parse(u); err != nil || pu.Scheme != "https" || pu.Host == "" {
+		return nil, nil, fmt.Errorf("%q is not an https URL", u)
+	}
+	resp, err := g.c.Get(u)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, tdx.MaxBundleSize+1))
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(body) > tdx.MaxBundleSize {
+		return nil, nil, fmt.Errorf("response over %d bytes", tdx.MaxBundleSize)
+	}
+	return resp.Header, body, nil
 }
 
 // errUsage asks run to print the usage and return 2.

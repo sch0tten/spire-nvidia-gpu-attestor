@@ -34,6 +34,7 @@ import (
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/jsonstrict"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/gpuattest"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/nvgpu"
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/nvocsp"
 )
 
 // Version of the wire format. Version 2 binds the trust domain (battle-test finding F3).
@@ -58,7 +59,7 @@ const (
 	// MaxHelloSize bounds the hello payload.
 	MaxHelloSize = 1 << 10
 	// MaxEvidenceSize bounds the encoded challenge response: MaxGPUs x (report + chain) in base64, plus the SNP
-	// report, with room for JSON.
+	// report, with room for JSON and for the OCSP responses of real chains (three of about 1.1 KiB per GPU).
 	MaxEvidenceSize = 1 << 20
 )
 
@@ -116,22 +117,41 @@ func decodeVersion(raw []byte, version int) (*Evidence, error) {
 	if len(ev.SNPReport) != abi.ReportSize {
 		return nil, fmt.Errorf("evidence: SNP report is %d bytes, want %d", len(ev.SNPReport), abi.ReportSize)
 	}
-	if len(ev.GPUs) > MaxGPUs {
-		return nil, fmt.Errorf("evidence: %d GPUs, limit %d", len(ev.GPUs), MaxGPUs)
-	}
-	for i, g := range ev.GPUs {
-		if len(g.Report) == 0 || len(g.Report) > nvgpu.MaxReportSize {
-			return nil, fmt.Errorf("evidence: GPU %d report is %d bytes (1-%d)", i, len(g.Report), nvgpu.MaxReportSize)
-		}
-		if len(g.CertChain) == 0 || len(g.CertChain) > nvgpu.MaxCertChainSize {
-			return nil, fmt.Errorf("evidence: GPU %d chain is %d bytes (1-%d)", i, len(g.CertChain), nvgpu.MaxCertChainSize)
-		}
+	if err := checkGPUs(ev.GPUs); err != nil {
+		return nil, err
 	}
 	return ev, nil
 }
 
-// wireKeys are the only key spellings accepted (encoding/json alone would also take "GPUS" or "Snp_Report").
-var wireKeys = map[string]bool{"version": true, "snp_report": true, "gpus": true, "report": true, "cert_chain": true}
+// checkGPUs bounds the GPU part of any of the three evidence formats: the GPU count, every report and chain, and the
+// optional OCSP responses (their number and size; whether a server looks at them is its gpu_ocsp setting).
+func checkGPUs(gpus []nvgpu.Evidence) error {
+	if len(gpus) > MaxGPUs {
+		return fmt.Errorf("evidence: %d GPUs, limit %d", len(gpus), MaxGPUs)
+	}
+	for i, g := range gpus {
+		if len(g.Report) == 0 || len(g.Report) > nvgpu.MaxReportSize {
+			return fmt.Errorf("evidence: GPU %d report is %d bytes (1-%d)", i, len(g.Report), nvgpu.MaxReportSize)
+		}
+		if len(g.CertChain) == 0 || len(g.CertChain) > nvgpu.MaxCertChainSize {
+			return fmt.Errorf("evidence: GPU %d chain is %d bytes (1-%d)", i, len(g.CertChain), nvgpu.MaxCertChainSize)
+		}
+		if len(g.OCSP) > nvocsp.MaxResponses {
+			return fmt.Errorf("evidence: GPU %d carries %d OCSP responses, limit %d", i, len(g.OCSP), nvocsp.MaxResponses)
+		}
+		for j, r := range g.OCSP {
+			if len(r) == 0 || len(r) > nvocsp.MaxResponseSize {
+				return fmt.Errorf("evidence: GPU %d OCSP response %d is %d bytes (1-%d)", i, j, len(r), nvocsp.MaxResponseSize)
+			}
+		}
+	}
+	return nil
+}
+
+// wireKeys are the only key spellings accepted (encoding/json alone would also take "GPUS" or "Snp_Report"). ocsp
+// is the optional per-GPU list of stapled OCSP responses (since v0.3.0; wire format 2 is otherwise unchanged, and the
+// CPU report does not commit to it: a response is signed by NVIDIA and carries this attestation's nonce).
+var wireKeys = map[string]bool{"version": true, "snp_report": true, "gpus": true, "report": true, "cert_chain": true, "ocsp": true}
 
 func strictUnmarshal(raw []byte, v any) error {
 	if err := jsonstrict.CheckKeys(raw, wireKeys); err != nil {
@@ -156,22 +176,56 @@ type Collector interface {
 	SNPReport(reportData []byte) ([]byte, error)
 }
 
-// Collect builds the evidence for a challenge from a server of trustDomain: GPUs first, then the SNP report
-// committing to them. The agent plugin and any other client (e.g. a lab probe) use this one function, so the binding
-// has one implementation.
-func Collect(c Collector, trustDomain string, challenge []byte) (*Evidence, error) {
+// Option changes how the Collect functions gather evidence.
+type Option func(*collectOptions)
+
+type collectOptions struct {
+	staple func(gpuNonce []byte, gpus []nvgpu.Evidence) error
+}
+
+// WithOCSP makes the collection call staple once the GPU evidence is there, with the nonce the GPU reports were
+// requested with: it fills in every GPU's OCSP responses (gpuattest.Stapler.Staple), and its error fails the
+// collection. The CPU report is requested afterwards and commits to the reports and chains only.
+func WithOCSP(staple func(gpuNonce []byte, gpus []nvgpu.Evidence) error) Option {
+	return func(o *collectOptions) { o.staple = staple }
+}
+
+// collectGPUs is the GPU half of the three Collect functions: the checks on the challenge and the trust domain, every
+// GPU's evidence for GPUNonce(trustDomain, challenge), and the optional stapling.
+func collectGPUs(c GPUCollector, trustDomain string, challenge []byte, opts []Option) ([]nvgpu.Evidence, error) {
 	if len(challenge) != ChallengeSize {
 		return nil, fmt.Errorf("challenge is %d bytes, want %d", len(challenge), ChallengeSize)
 	}
 	if trustDomain == "" || len(trustDomain) > MaxTrustDomainLen {
 		return nil, fmt.Errorf("trust domain of %d bytes (1-%d)", len(trustDomain), MaxTrustDomainLen)
 	}
-	gpus, err := c.GPUEvidence(GPUNonce(trustDomain, challenge))
+	var o collectOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	nonce := GPUNonce(trustDomain, challenge)
+	gpus, err := c.GPUEvidence(nonce)
 	if err != nil {
 		return nil, fmt.Errorf("GPU evidence: %w", err)
 	}
 	if len(gpus) == 0 {
 		return nil, errors.New("no GPU evidence collected")
+	}
+	if o.staple != nil {
+		if err := o.staple(nonce, gpus); err != nil {
+			return nil, fmt.Errorf("OCSP responses for the GPU certificates: %w", err)
+		}
+	}
+	return gpus, nil
+}
+
+// Collect builds the evidence for a challenge from a server of trustDomain: GPUs first, then the SNP report
+// committing to them. The agent plugin and any other client (e.g. a lab probe) use this one function, so the binding
+// has one implementation.
+func Collect(c Collector, trustDomain string, challenge []byte, opts ...Option) (*Evidence, error) {
+	gpus, err := collectGPUs(c, trustDomain, challenge, opts)
+	if err != nil {
+		return nil, err
 	}
 	rep, err := c.SNPReport(SNPReportData(trustDomain, challenge, gpus))
 	if err != nil {

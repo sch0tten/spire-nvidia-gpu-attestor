@@ -51,7 +51,7 @@ type GPUCollector interface {
 
 // gpuOnlyKeys are the only key spellings the GPU-only format accepts. snp_report is not among them: an
 // nvidia_gpu_snp agent's evidence is refused here by its keys before anything else.
-var gpuOnlyKeys = map[string]bool{"version": true, "tee": true, "gpus": true, "report": true, "cert_chain": true}
+var gpuOnlyKeys = map[string]bool{"version": true, "tee": true, "gpus": true, "report": true, "cert_chain": true, "ocsp": true}
 
 // DecodeGPUOnlyHello parses the GPU-only agent's first message.
 func DecodeGPUOnlyHello(raw []byte) (*GPUOnlyHello, error) {
@@ -93,34 +93,17 @@ func decodeGPUOnly(raw []byte) (*GPUOnlyEvidence, error) {
 	if len(ev.GPUs) == 0 {
 		return nil, errors.New("evidence: no GPU")
 	}
-	if len(ev.GPUs) > MaxGPUs {
-		return nil, fmt.Errorf("evidence: %d GPUs, limit %d", len(ev.GPUs), MaxGPUs)
-	}
-	for i, g := range ev.GPUs {
-		if len(g.Report) == 0 || len(g.Report) > nvgpu.MaxReportSize {
-			return nil, fmt.Errorf("evidence: GPU %d report is %d bytes (1-%d)", i, len(g.Report), nvgpu.MaxReportSize)
-		}
-		if len(g.CertChain) == 0 || len(g.CertChain) > nvgpu.MaxCertChainSize {
-			return nil, fmt.Errorf("evidence: GPU %d chain is %d bytes (1-%d)", i, len(g.CertChain), nvgpu.MaxCertChainSize)
-		}
+	if err := checkGPUs(ev.GPUs); err != nil {
+		return nil, err
 	}
 	return ev, nil
 }
 
 // CollectGPUOnly builds the GPU-only evidence for a challenge from a server of trustDomain.
-func CollectGPUOnly(c GPUCollector, trustDomain string, challenge []byte) (*GPUOnlyEvidence, error) {
-	if len(challenge) != ChallengeSize {
-		return nil, fmt.Errorf("challenge is %d bytes, want %d", len(challenge), ChallengeSize)
-	}
-	if trustDomain == "" || len(trustDomain) > MaxTrustDomainLen {
-		return nil, fmt.Errorf("trust domain of %d bytes (1-%d)", len(trustDomain), MaxTrustDomainLen)
-	}
-	gpus, err := c.GPUEvidence(GPUNonce(trustDomain, challenge))
+func CollectGPUOnly(c GPUCollector, trustDomain string, challenge []byte, opts ...Option) (*GPUOnlyEvidence, error) {
+	gpus, err := collectGPUs(c, trustDomain, challenge, opts)
 	if err != nil {
-		return nil, fmt.Errorf("GPU evidence: %w", err)
-	}
-	if len(gpus) == 0 {
-		return nil, errors.New("no GPU evidence collected")
+		return nil, err
 	}
 	return &GPUOnlyEvidence{Version: GPUOnlyVersion, GPUs: gpus}, nil
 }

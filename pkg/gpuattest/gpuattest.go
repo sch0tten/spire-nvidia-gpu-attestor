@@ -13,8 +13,10 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/nvgpu"
+	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/nvocsp"
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/pkg/refvals"
 )
 
@@ -54,6 +56,9 @@ func writeLV(w io.Writer, b []byte) {
 type GPU struct {
 	Facts     *nvgpu.Result
 	Appraisal refvals.Appraisal
+	// OCSP holds the verified revocation statuses of the chain's certificates, in chain order from the device
+	// identity certificate up; nil when the GPU was not checked (Appraiser.OCSP).
+	OCSP []nvocsp.Status
 }
 
 // Result is the outcome for all GPUs of a node.
@@ -79,6 +84,9 @@ type Appraiser struct {
 	// only it covers make the GPU gpu:coverage:supplemented. The zero value keeps owner values for VBIOSes NVIDIA
 	// publishes no value for.
 	OwnerSupplement bool
+	// OCSP is the revocation check on the OCSP responses the agent stapled into the evidence (ocsp.go; the servers'
+	// gpu_ocsp). The zero value makes none.
+	OCSP OCSPMode
 }
 
 // New returns an appraiser trusting the embedded NVIDIA root and the given reference values.
@@ -114,7 +122,7 @@ func DeviceSelectorValue(deviceID string) string { return strings.ToUpper(device
 // every attestor that uses this package (nvidia_gpu_snp, nvidia_gpu_tdx, nvidia_gpu): gpu:count, and per distinct
 // value gpu:arch, gpu:endorser, gpu:vbios_rim, gpu:driver_rim, gpu:vbios, gpu:device (one per card), gpu:svn and
 // gpu:owner_supplement (the VBIOS RIM ids whose owner value was checked on top of the vendor values), then
-// gpu:endorsers and gpu:coverage for the node.
+// gpu:endorsers and gpu:coverage for the node, and gpu:ocsp:good when every GPU passed the revocation check.
 func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) (*Result, error) {
 	min := a.MinGPUs
 	if min == 0 {
@@ -130,8 +138,14 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 	partial, supplemented := false, false
 	sel := map[string]bool{fmt.Sprintf("gpu:count:%d", len(evs)): true}
 	seen := map[string]int{}
+	now := time.Now()
+	if a.Verifier.Clock != nil {
+		now = a.Verifier.Clock()
+	}
+	revocationChecked := 0
 	for i, ev := range evs {
-		f, err := a.Verifier.Verify(ev, nonceFor(i))
+		nonce := nonceFor(i)
+		f, err := a.Verifier.Verify(ev, nonce)
 		if err != nil {
 			return nil, fmt.Errorf("GPU %d: %w", i, err)
 		}
@@ -140,6 +154,14 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 			return nil, fmt.Errorf("GPU %d is the same device as GPU %d (device identity %s)", i, j, f.DeviceID)
 		}
 		seen[f.DeviceID] = i
+		// Revocation, before the appraisal: a revoked card is refused as such, whatever its firmware.
+		ocsp, err := a.checkOCSP(i, ev, f, nonce, now)
+		if err != nil {
+			return nil, err
+		}
+		if ocsp != nil {
+			revocationChecked++
+		}
 		ap := refvals.Refs{Values: a.Store, MinSVN: a.MinSVN}.AppraiseGPUWith(f, refvals.Options{OwnerSupplement: a.OwnerSupplement})
 		if !ap.Pass {
 			return nil, fmt.Errorf("GPU %d (%s): %s", i, f.VbiosRimID, ap.Reason)
@@ -157,7 +179,7 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 		if ap.Supplement != "" {
 			sel["gpu:owner_supplement:"+f.VbiosRimID] = true
 		}
-		res.GPUs = append(res.GPUs, GPU{f, ap})
+		res.GPUs = append(res.GPUs, GPU{f, ap, ocsp})
 		for _, s := range []string{
 			"gpu:arch:" + f.Arch, "gpu:endorser:" + ap.Endorser, "gpu:vbios_rim:" + f.VbiosRimID,
 			"gpu:driver_rim:" + f.DriverRimID, "gpu:vbios:" + f.VbiosVersion, "gpu:device:" + DeviceSelectorValue(f.DeviceID),
@@ -170,6 +192,15 @@ func (a *Appraiser) Appraise(evs []nvgpu.Evidence, nonceFor func(i int) []byte) 
 				sel[fmt.Sprintf("gpu:svn:%s:%d", c.Name, c.SVN)] = true
 			}
 		}
+	}
+	// The revocation check covers the node or it does not: responses for some GPUs only would let one unchecked card
+	// ride on the others. The selector is for entries that must not match a node admitted without the check
+	// (gpu_ocsp = "accept" and an agent that staples nothing).
+	switch {
+	case revocationChecked == len(evs):
+		sel[OCSPSelector] = true
+	case revocationChecked != 0:
+		return nil, fmt.Errorf("the evidence carries OCSP responses for %d of %d GPUs: all or none", revocationChecked, len(evs))
 	}
 	// SPIRE matches an entry when its selectors are a subset of the node's, so "gpu:endorser:vendor" also matches a
 	// node with one vendor-endorsed and one owner-endorsed GPU. gpu:endorsers is the exact set, for entries that

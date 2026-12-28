@@ -1,5 +1,5 @@
 # make test | make ci (scripts/ci.sh in a golang container: the same steps as GitHub Actions) | make build-linux | make fuzz
-GO_IMAGE ?= docker.io/library/golang:1.27.4
+GO_IMAGE ?= docker.io/library/golang:1.27.5
 ENGINE   ?= $(shell command -v podman || command -v docker)
 MODCACHE ?= $(shell go env GOMODCACHE)
 GOCACHE_DIR ?= $(HOME)/.cache/spire-nvgpu-linux-gocache

@@ -1,8 +1,9 @@
 package nvgpu
 
-// The NVDAOD opaque-data layout (opaque.go). No real device has produced an NVDAOD report in the lab yet (every
-// capture in testdata/fixtures is legacy), so these cases take a real capture, rewrite its opaque data and sign it
-// with the synthetic device PKI of internal/bttest, which only the test verifier trusts.
+// The NVDAOD opaque-data layout (opaque.go). The lab boards have not produced an NVDAOD report (two cloud captures
+// have: g4_driver_test.go, hopper_nvdaod_test.go), and no real report shows a refusal, so these cases take a real
+// capture, rewrite its opaque data and sign it with the synthetic device PKI of internal/bttest, which only the test
+// verifier trusts.
 
 import (
 	"bytes"
@@ -86,6 +87,16 @@ func TestNVDAOD_SameFactsAsLegacy(t *testing.T) {
 			l, n := *leg, *nv
 			l.Opaque, n.Opaque, l.Measurements, n.Measurements = nil, nil, nil, nil
 			l.OpaqueFormat, n.OpaqueFormat = OpaqueFormat{}, OpaqueFormat{}
+			// the chain is the same from the device identity certificate up; each signing issues a new leaf
+			if len(l.Chain) != len(n.Chain) || len(l.Chain) < 3 {
+				t.Fatalf("chains of %d and %d certificates", len(l.Chain), len(n.Chain))
+			}
+			for i := 1; i < len(l.Chain); i++ {
+				if !l.Chain[i].Equal(n.Chain[i]) {
+					t.Errorf("chain certificate %d differs", i)
+				}
+			}
+			l.Chain, n.Chain = nil, nil
 			if !reflect.DeepEqual(l, n) {
 				t.Errorf("facts differ:\nlegacy %+v\nNVDAOD %+v", l, n)
 			}

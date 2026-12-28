@@ -31,8 +31,10 @@ The core held both times. What they found, and what changed:
 | R6 | RIM conversion skipped some malformed documents | Fails closed |
 | R7 | Very deeply nested `plugin_data` could exhaust the stack | Size cap before parsing |
 
-Still open, and listed as limits in DESIGN §1: revocation, a TCB floor, binding the SVID key to the evidence, a
-chip or device denylist, a signed CC-mode field (none of the fields we can read carries the mode; devtools mode is refused by its measurements, DESIGN §1), and a live relay test.
+Still open, and listed as limits in DESIGN §1: a TCB floor, binding the SVID key to the evidence, a chip or device
+denylist, a signed CC-mode field (none of the fields the plugin can read carries the mode; devtools mode is refused by
+its measurements, DESIGN §1), and a live relay test. Revocation, open until v0.2.0, is an optional check since v0.3.0
+with the limits of DESIGN §14.
 
 ## v0.2.0 review
 
@@ -76,3 +78,79 @@ What held (tried, with the code read against go-tdx-guest's and NVIDIA's SDK sou
   usable.
 - `-version` acts only on an exact argument; new configuration keys are strictly typed; duplicate collateral FMSPCs
   are refused.
+
+## v0.3.0 audit
+
+An AI-assisted security audit of the released v0.2.0 code (2026-12-27): the verification paths read again against
+the SPDM, RFC and vendor sources, the dependencies and the toolchain checked against the Go vulnerability database,
+the build and release workflows. Findings A1-A7. Each was reproduced as a test before it was fixed
+(`audit_v030_test.go` in the package named). None gives an identity from forged evidence: every signature, chain,
+nonce and binding check of v0.2.0 held. A2 is the one that weakens a decision the server makes.
+
+| | finding | affects v0.2.0 | change |
+|---|---|---|---|
+| A1 (Low) | govulncheck reported two known vulnerabilities as reachable, both excessive CPU use: GO-2026-7052 (HTTP/2, in Go 1.27.4 and `golang.org/x/net` v0.63.0), reached from the plugins' gRPC serving and from `nvgpu-refvals fetch`; GO-2026-7051 (IDNA processing, `golang.org/x/net`), reached from `nvgpu-refvals fetch` | yes. In the plugins the HTTP/2 peer is SPIRE itself over a local socket | Go 1.27.5, `golang.org/x/net` v0.64.0, `google.golang.org/grpc` v1.85.1; govulncheck reports none |
+| A2 (Medium) | The signed SPDM request inside a GPU report was not checked. A report made with a GET_MEASUREMENTS request for a single block, or for the block count, is signed like any other and was returned as the GPU's measurements, so the rule "every measured block is covered by a reference value" held only for the blocks the agent chose to ask for. A leaf key on a curve other than P-384 also verified | yes: an agent could leave a measured block out of the appraisal. The blocks named by the reference values still had to be present and equal | The request must ask for all measurement blocks with a signature; the leaf key must be ECDSA P-384 (`pkg/nvgpu`) |
+| A3 (Low) | Identity strings from the signed opaque data (chip, project, SKU, versions) were checked for presence only and reach selector values, RIM ids and log lines | yes: only firmware NVIDIA signed can set them, so this is defence in depth | Letters, digits, `.`, `_`, `-`, at most 64 characters; RIM ids built from them are checked the same way |
+| A4 (Low) | Duplicate JSON keys were detected after `strings.ToLower`; `encoding/json` matches keys by Unicode simple case folding, under which U+017F and U+212A spell `s` and `k`. `{"sha256": …, "ſha256": …}` passed as two keys and the second filled the field | yes, in files the operator supplies (reference values, collateral) and in the evidence decoders, where the exact key set already refused such a key | Keys are compared as `encoding/json` folds them (`internal/jsonstrict`) |
+| A5 (Low) | Intel's signatures over the TCB info, the QE identity and the two CRLs were verified at the first attestation, not when the collateral file was loaded. An edited or damaged file loaded, `tdx-collateral check` called it current, and every attestation then failed | yes: a late check, not a bypass. Nothing unsigned was used for a decision | The four signatures are verified at load (`pkg/tdx`) |
+| A6 (Low) | `nvgpu-refvals fetch` followed redirects to any host and to plain HTTP; `tdx-collateral fetch` used an HTTP client without a timeout or a size bound. The RIM's XML signature is not verified (DESIGN §1), so the TLS channel to NVIDIA's host is what authenticates a fetched RIM | yes, for an operator fetching over a network that can redirect | Redirects only over HTTPS to the same host; a bounded HTTPS-only getter with a timeout |
+| A7 (Info) | The workflows used old major versions of `actions/checkout` and `actions/setup-go` (an older Node runtime) and left the checkout token in the work tree for the later steps | the build, not the binaries | `actions/checkout` v7.0.1 and `actions/setup-go` v7.1.0, pinned by commit as before; `persist-credentials: false` |
+
+What held (tried again in this audit):
+- The GPU report's signature, chain, nonce and FWID checks, on real captures and on reports signed by the synthetic
+  PKI; bounds on every length the parser reads.
+- The CPU↔GPU binding of the three wire formats, and their strict key sets.
+- The SNP checks of v0.1.0 and the TDX checks of v0.2.0, including the H1 fix.
+- Reference-value appraisal: an owner value never relaxes a vendor digest or a min-SVN floor.
+- Configuration: unknown, repeated and wrongly typed keys refused in all three servers.
+- The plugins open no listener and make no network call; the release workflow builds from the tag, attests the
+  artifacts and publishes nothing else.
+
+Not changed, and stated as limits: the SPDM version byte and slot are not pinned; RIM XML signatures are not
+verified; no SNP TCB floor (DESIGN §1).
+
+## v0.3.0 pre-release review
+
+An AI-assisted adversarial review of the v0.3.0 changes (2026-12-27), run separately from the work that wrote them:
+the revocation checks (`amd_crl`, `gpu_ocsp`, the two tools) and the audit fixes A1-A7. Findings V1-V9, each
+reproduced as a test before it was fixed (`review_v030_test.go` in the package named).
+
+The review found no way to pass `gpu_ocsp = "require"`, or to obtain the selector `gpu:ocsp:good`, with a revoked
+certificate, with responses of an earlier attestation or with responses about other certificates. It did find that
+the AMD check could be anchored on the wrong certificates (V1), and a defect that predates v0.3.0 in what the server
+takes as a GPU's device identity (V2), on which the OCSP check relied.
+
+| | finding | affects v0.2.0 | change |
+|---|---|---|---|
+| V1 (Medium) | The AMD list was verified against the certificate in `ark_path` and looked up for the certificate in `ask_path`. For Milan, Genoa and Turin reports go-sev-guest verifies the VCEK against the ARK and ASK it carries for the product line and does not look at the certificates handed to it, so nothing tied the files to the chain that had verified the VCEK. `amd_product = "milan"` with Genoa's files and Genoa's list, a self-made ARK with its own list, or the VLEK signing certificate in `ask_path` all passed the check without the ASK that signed the VCEK ever being looked up | no: `amd_crl` is new. Found before release | The list must be signed by the ARK the server carries for `amd_product`, and the certificate looked up is the ASK it carries; `ark_path` and `ask_path` must be those two certificates and `vcek_path` must carry that ASK's signature, or `amd_crl` is a configuration error. Without `amd_crl` such files give a warning (`pkg/snp`, `internal/server`) |
+| V2 (Medium) | NVIDIA's device identity certificate is a CA certificate without a path length, because the card issues its leaf with it at each boot. The server took the certificate directly above the leaf as the device identity certificate. A holder of one card's device key could put a CA certificate of their own between the leaf and the real device certificate, with any subject serial number, and the server then reported that number as the device: a chosen `gpu:device` value and GPU-only agent ID, a pass of `allowed_gpu_devices` for another card's identity, one card counted as several, and, with `gpu_ocsp` on, `gpu:ocsp:good` on a status that the card's own key had signed | yes, for an attacker who has extracted a device key that NVIDIA has not revoked. The measurements still had to match the reference values | A chain may run through a certificate that names a device (a subject serial number) directly above the leaf only; the device identity is held to letters, digits, `.`, `_`, `-`, at most 64 characters (`pkg/nvgpu`, `pkg/gpuattest`) |
+| V3 (Medium) | `snp-crl fetch` did not write a list that named the ASK: a valid, current list from AMD was dropped at the moment it mattered, and a server restarted by the same job went on with the older list | no: new tool | The list is written, the line printed says REFUSED, and the exit code is 1; the server refuses to start with that list (`cmd/snp-crl`) |
+| V4 (Low) | The OCSP certificate status, a choice of one element, was read as three optional fields, and "revoked" was taken to mean a revocation time other than the zero time. A response with both a good and a revoked status at the year 1 counted as good. Only a responder key can sign such a response | no: new code | The status is one element read by its tag; a status tagged revoked is a revocation whatever its content (`pkg/nvocsp`) |
+| V5 (Low) | For a list past its `nextUpdate` that names the ASK, `snp-crl check` printed "is not listed" and the server started with a warning about the date only | no: new code | Whether a list names the ASK is decided apart from its window: the tool reports both, and the server refuses to start (`pkg/snp`, `cmd/snp-crl`, `internal/server`) |
+| V6 (Low) | CRL extensions were not looked at: a delta list, a list for one distribution point, an indirect list or a list with an unknown critical extension loaded as a complete list. Each needs the ARK's signature | no: new code | Refused at load (RFC 5280 §5.2), with trailing bytes after a DER list (V9) (`pkg/snp`) |
+| V7 (Low) | DESIGN §14.2 said that nothing but the signed content travels in an accepted OCSP response. The certificate list, which the signature does not cover, was read as up to four elements of any type and those that were no certificate were skipped; the signature algorithm's parameters were free | no: new code. No effect on a decision | The list holds certificates that the issuing CA signed, or its own, and nothing else; the algorithm has no parameters. NVIDIA's recorded responses pass unchanged. The statement in DESIGN is now exact (`pkg/nvocsp`) |
+| V8, V9 (Info) | A test of a repeated `amd_crl` setting accepted any error that named the setting; bytes after a DER list were ignored, where DESIGN said refused; two documents named the earlier Go patch release | no | Test asserts the reason; trailing bytes refused; documents corrected |
+
+Changed on a note of the review that was not a finding: the agent followed an OCSP redirect to any HTTPS host and
+sent the request again there. The request names the device (certificate serial) and carries the nonce, so redirects
+are now followed on the configured responder's host only.
+
+What held (tried in this review):
+- Response to certificate matching: the CertID's issuer name hash, issuer key hash and serial, per certificate and in
+  chain order; a good answer for the same serial under another NVIDIA CA is refused.
+- Who may sign a status: the issuing CA or a responder it issued directly for OCSP signing; a card's own key, a
+  responder of another level and a responder issued by a responder are refused.
+- The nonce: derived from the challenge and the trust domain, required once; responses of another attestation, of
+  another trust domain and of another attestor are refused.
+- Time: every decision uses the clock given to the verifier. The suite was run with the process clock moved by three
+  days and by three years, with the same results.
+- All-or-none: an attestation in which one GPU has responses and another has none is refused in every mode.
+- Parsing: 21.5 million fuzz executions over the response and evidence parsers without a finding; evidence field
+  bounds; no data race under `-race`.
+- The AMD check with the right files: signature, issuer, window, the revoked serial on AMD's real Genoa list.
+- The audit fixes A1-A7.
+
+Stated as limits, not changed: a device key that NVIDIA has not revoked still speaks for its own card (the
+measurements it signs are what the card's firmware reports, DESIGN §1); the leaf certificate has no revocation
+status; the responder's own certificate is not checked for revocation (DESIGN §14.2).

@@ -27,7 +27,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -116,7 +115,7 @@ func add(s refvals.Refs, r refvals.RIM) error {
 }
 
 func fetch(ids []string) (refvals.Refs, error) {
-	c := &http.Client{Timeout: 30 * time.Second}
+	c := refvals.RIMClient(30 * time.Second)
 	s := newRefs()
 	for _, id := range ids {
 		doc, err := refvals.FetchRIM(context.Background(), c, refvals.RIMServiceURL, id)

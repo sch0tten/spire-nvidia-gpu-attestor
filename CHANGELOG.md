@@ -4,6 +4,137 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/)
 (pre-1.0: a minor version may change behaviour, and says how below).
 
+## [0.3.0] - 2026-12-28
+
+Revocation checks, and the fixes of a security audit of v0.2.0. Both checks are off by default: an upgrade changes no
+verdict until the operator turns one on.
+
+The server still calls no vendor service. Three designs were weighed for the GPU certificates (the server asks
+NVIDIA, the statuses are fetched ahead of time, the agent staples them) and two for AMD's list (the server downloads
+it, the operator fetches it into a file). The designs, what decided between them and what the choice costs are in
+DESIGN §14.3.
+
+### Added
+
+- **NVIDIA OCSP check for GPU certificates** (`gpu_ocsp`, all three attestors; DESIGN §14.2). An agent with
+  `gpu_ocsp = true` asks NVIDIA's OCSP responder about every GPU's device identity certificate and the NVIDIA CAs
+  above it, with a nonce derived from the server's challenge, and staples the signed responses into the evidence. A
+  server with `gpu_ocsp = "accept"` or `"require"` verifies them offline against the chain it verified itself:
+  status good, this attestation's nonce, inside the validity window, signed by the issuing CA or a responder it
+  authorised. The server makes no network call.
+  - Server: `gpu_ocsp = "off"` (default), `"accept"` (verify when stapled) or `"require"` (refuse without). New
+    selector `gpu:ocsp:good` when every GPU of the node was checked.
+  - Agent: `gpu_ocsp = true`, and optionally `gpu_ocsp_url` (HTTPS) for a forwarding proxy. The agents accepted no
+    settings before; `plugin_data {}` stays valid.
+  - Evidence: an optional per-GPU field `ocsp`. The wire format number is unchanged.
+- **`nvgpu-ocsp`** CLI: `check` asks NVIDIA's responder about a capture, a chain or recorded evidence as an agent
+  does (an egress and fleet check); `verify` verifies saved or stapled responses offline as a server does.
+- **AMD CRL check** (`amd_crl`, `nvidia_gpu_snp`; DESIGN §14.1): the server refuses an attestation whose ASK is on
+  AMD's certificate revocation list for the product line, loaded from a file. The list is verified against the ARK
+  of `amd_product` at Configure and must be current at every attestation; Configure warns 7 days before it expires.
+  With `amd_crl` set, `ark_path`, `ask_path` and `vcek_path` must be AMD's chain of `amd_product`.
+- **`snp-crl`** CLI: `fetch` downloads and verifies AMD's list for a product line; `check` reports its validity
+  window and whether it names the ASK. A fetched list that names the ASK is written and reported with exit code 1.
+- `tools/attest-probe`: `-ocsp`, `-ocsp-url`, `-ocsp-from` and `-ocsp-tamper` (drop, swap, flip, other-nonce,
+  partial) for live positive and negative runs; the result records the time spent on OCSP, and the TLS version and
+  key exchange group negotiated with the SPIRE server. `-raw` collects evidence without a server and writes the TDX
+  quote and one capture directory per GPU for the offline tools. `-tls-classical` offers the server no post-quantum
+  key exchange group.
+- **Fixtures:** AMD's revocation lists for Milan, Genoa and Turin; NVIDIA's OCSP responses for five GPU captures
+  (Blackwell and Hopper, lab and Google Cloud) and for three recorded attestations, one per attestor; and the
+  recordings of the live run below: a third H100 (driver 595.112.07, the first Hopper report in the NVDAOD
+  layout), attestations with responses stapled at attestation time, the same without, and evidence the live server
+  refused.
+- `docs/DESIGN.md` §14.3: the designs considered for the two checks, and what decided each.
+- `docs/DESIGN.md` §15: what carries the evidence in transit, and what "post-quantum" does and does not apply to.
+- README: "Updates in this release", a diagram of the exchange, and where the project is going (SPIRE, Trustee,
+  policy in Rego as a likely next step).
+- Fuzz targets `FuzzVerify` (`pkg/nvocsp`) and `FuzzParseCRL`; the three evidence decoders' targets cover the new
+  field.
+- `docs/TESTING.md`: the layers of the test suite, its conventions, and where each revocation rule is tested.
+- Tests that the settings tables of docs/OPERATIONS.md name exactly the keys the plugins accept, and that its agent
+  configuration examples parse.
+
+### Validated
+
+- **The NVIDIA OCSP check ran live** on a Google Cloud Intel TDX Confidential VM with one H100 (2026-12-28,
+  docs/VALIDATION.md row 5), with `nvidia_gpu_tdx` and `nvidia_gpu` built from this release's code: the three
+  `gpu_ocsp` modes, 100 probe attestations, 27 refusals, real spire-agents through two renewals, and a workload
+  identity through a node entry on `gpu:ocsp:good`. Stapling raised the median attestation from 46 to 323 ms
+  (GPU-only) and from 84 to 349 ms (TDX + GPU).
+- The plugins ran with SPIRE 1.17.0 (server and agents) as with 1.16.0, and under SPIRE's experimental
+  `require_pq_kem`: the attestation RPC negotiated TLS 1.3 with X25519MLKEM768.
+- **Not run live:** the AMD CRL check, and OCSP on `nvidia_gpu_snp` and on Blackwell cards. The lab's SEV-SNP host
+  was not available for this release; both are tested on the vendors' real data (docs/VALIDATION.md, "Not
+  validated").
+
+### Changed
+
+- **A GPU report must answer the request the agent sends** (audit finding A2): GET_MEASUREMENTS for all measurement
+  blocks, with a signature. A report for a single block or for the block count is refused, and so is a leaf key that
+  is not ECDSA P-384. Reports collected by the v0.1.0 and v0.2.0 agents are unaffected.
+- **A GPU certificate chain may name a device directly above the leaf only** (review finding V2). A chain with a
+  further CA certificate between the leaf and NVIDIA's device identity certificate is refused. No chain a card
+  produces has one; every recorded chain is unaffected.
+- **Identity strings** from a report's signed opaque data (chip, project, SKU, versions), the RIM ids built from
+  them and the device identity are limited to letters, digits, `.`, `_` and `-` (A3, V2).
+- `nvidia_gpu_snp` warns at Configure when `ark_path`, `ask_path` and `vcek_path` are not AMD's chain of
+  `amd_product`: for Milan, Genoa and Turin a report is verified against the ARK and ASK the server carries, not
+  against other certificates in those files (V1). The verdicts are unchanged.
+- **Intel collateral is verified when it is loaded** (A5): a file whose TCB info, QE identity or CRL does not carry
+  Intel's signature is refused at Configure and by `tdx-collateral check`, not at the first attestation.
+- `nvgpu-refvals fetch` follows redirects only over HTTPS to the same host; `tdx-collateral fetch` uses a bounded
+  HTTPS-only client with a timeout (A6).
+- Toolchain and dependencies: Go 1.27.5, `golang.org/x/net` v0.64.0, `golang.org/x/crypto` v0.60.0,
+  `google.golang.org/grpc` v1.85.1 (A1).
+- CI and release workflows: `actions/checkout` v7.0.1 and `actions/setup-go` v7.1.0, pinned by commit, without
+  persisted credentials (A7).
+
+### Fixed
+
+- Duplicate JSON keys are detected with the case folding `encoding/json` applies, so a key spelt with U+017F or
+  U+212A no longer passes as a different key (A4).
+
+### Security
+
+- An AI-assisted audit of v0.2.0 (docs/REVIEWS.md, "v0.3.0 audit") produced findings A1-A7, all fixed in this
+  release. None gives an identity from forged evidence. The one that affects a decision of a v0.2.0 server:
+  - **A2 (medium), GPU report:** the signed SPDM request was not checked, so an agent could present a validly signed
+    report that holds only the measurement blocks it chose to ask for, and the rule that every measured block is
+    covered by a reference value did not see the others. Blocks named by the reference values still had to be
+    present and equal.
+- An AI-assisted review of the v0.3.0 changes before release (docs/REVIEWS.md, "v0.3.0 pre-release review")
+  produced findings V1-V9, all fixed in this release. It found no way to pass the OCSP check with a revoked
+  certificate or with responses of another attestation. The one that affects a v0.2.0 server:
+  - **V2 (medium), GPU device identity:** NVIDIA's device identity certificate is a CA certificate, and the server
+    took whichever certificate stood directly above the leaf as the device's. A holder of one card's extracted device
+    key could insert a CA certificate of their own and have the server report any serial number as the device
+    identity: `gpu:device`, `allowed_gpu_devices`, the GPU-only agent ID, and the GPU count. The measurements still
+    had to match the reference values.
+  The others concern code that is new in this release: the AMD list is tied to the chain a report is verified
+  against (V1), `snp-crl` keeps and reports a list that names the ASK (V3, V5), stricter reading of OCSP responses
+  and CRLs (V4, V6, V7), and OCSP requests follow redirects on the configured responder's host only.
+- Revocation is no longer an unchecked limit: see Added. What the two checks do not cover is stated in DESIGN §14,
+  among it: AMD publishes no revocation list for single chips, and NVIDIA's responder answers good for a device
+  serial it does not know.
+
+### Upgrading from v0.2.0
+
+- **Configuration:** no change needed. Every v0.2.0 key keeps its meaning and default. New server keys: `gpu_ocsp`
+  (default `"off"`) and, for `nvidia_gpu_snp`, `amd_crl` (default unset). New agent keys: `gpu_ocsp` (default
+  `false`), `gpu_ocsp_url`.
+- **Wire format:** unchanged. v0.2.0 agents work with v0.3.0 servers, and v0.3.0 agents without `gpu_ocsp` work with
+  v0.2.0 servers. An agent with `gpu_ocsp = true` is refused by a v0.2.0 server, which does not know the new field.
+- **Turning OCSP on:** servers first (`gpu_ocsp = "accept"`), then agents (`gpu_ocsp = true`), then `"require"` or
+  entries that pin `gpu:ocsp:good` (docs/OPERATIONS.md, Revocation). The agents need outbound HTTPS to
+  `ocsp.ndis.nvidia.com` at every attestation and renewal from then on.
+- **Turning the AMD CRL on:** fetch the list with `snp-crl fetch`, set `amd_crl`, restart, and schedule the fetch:
+  an expired list refuses every SNP attestation.
+- **Selectors:** none added or removed unless `gpu_ocsp` is `"accept"` or `"require"`.
+- **Intel collateral:** a collateral file that was edited or damaged after the fetch now stops the server at
+  Configure. `tdx-collateral check` shows it beforehand.
+- **Building:** Go 1.27.5.
+
 ## [0.2.0] - 2026-12-03
 
 ### Added

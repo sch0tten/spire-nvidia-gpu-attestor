@@ -1,6 +1,7 @@
 // Package snp verifies an AMD SEV-SNP attestation report with google/go-sev-guest: the report signature by the
 // VCEK, the VCEK -> ASK -> ARK chain against AMD's roots built into go-sev-guest, and report_data equal to the value
-// the server expects. VCEK/ASK/ARK come from the operator (an offline store); M1 does not fetch from AMD's KDS.
+// the server expects. VCEK/ASK/ARK come from the operator (an offline store), and so does AMD's revocation list when
+// one is configured (crl.go): nothing here fetches from AMD's KDS during an attestation.
 package snp
 
 import (
@@ -64,7 +65,10 @@ type CertVerifier struct {
 	// Product is required for chips go-sev-guest does not recognise by CPUID: v0.15.0 maps family 0x19 only to
 	// Milan (model 0x01) and Genoa (0x11), so Siena/Bergamo (model 0xA0) come out UNKNOWN. Siena uses Genoa's ARK/ASK.
 	Product spb.SevProduct_SevProductName
-	// Clock gives the time used for certificate validity (nil: time.Now).
+	// CRL is AMD's revocation list for the product line (nil: no revocation check). When set, every attestation
+	// requires it to be current and the ASK not to be on it (crl.go).
+	CRL *CRL
+	// Clock gives the time used for certificate validity and for the CRL's window (nil: time.Now).
 	Clock func() time.Time
 }
 
@@ -145,6 +149,22 @@ func (v *CertVerifier) Verify(raw []byte, expectedReportData []byte) (*Result, e
 		}
 		if err := verify.SnpAttestation(att, opts); err != nil {
 			return nil, fmt.Errorf("SNP report verification: %w", err)
+		}
+	}
+	if v.CRL != nil {
+		// After the chain check. The ASK looked up is the one of the chain that verified the VCEK, which is
+		// go-sev-guest's built-in chain of the product line and not necessarily what the certificate files hold
+		// (CRLSubject), and the list must carry the signature of that chain's ARK.
+		ark, ask, err := v.CRLSubject()
+		if err != nil {
+			return nil, fmt.Errorf("SNP revocation check: %w", err)
+		}
+		if v.CRL.ark == nil || !bytes.Equal(v.CRL.ark.Raw, ark.Raw) {
+			return nil, fmt.Errorf("SNP revocation check: the CRL was not verified against the ARK %q the reports are verified against",
+				ark.Subject.CommonName)
+		}
+		if err := v.CRL.Check(ask, now); err != nil {
+			return nil, fmt.Errorf("SNP revocation check: %w", err)
 		}
 	}
 	if len(expectedReportData) != abi.ReportDataSize || !bytes.Equal(rep.ReportData, expectedReportData) {

@@ -417,6 +417,292 @@
    "files": {
     "00806f050000.json": "16cde6ad52422e164e7f38318ff236d1aaec0960486fdbbeb5cdf578f1fcb7f7"
    }
+  },
+  {
+   "dir": "amd-crl",
+   "kind": "amd-crl",
+   "host": "n/a (AMD Key Distribution Service, public)",
+   "captured": "2026-12-28T01:46:16Z",
+   "verify_time": "2026-12-28T01:46:16Z",
+   "how": "cmd/snp-crl fetch -product genoa|milan|turin (https://kdsintf.amd.com/vcek/v1/<line>/crl), as AMD served them; each verified against the product line's ARK built into go-sev-guest v0.15.0. All three: issued 2026-11-24, nextUpdate 2027-01-09T01:00:00Z, CRL number 13 (Genoa)",
+   "source": "AMD KDS, fetched for the v0.3.0 revocation check",
+   "notes": "genoa.crl lists one revoked certificate, serial 0x020001, revoked 2022-10-31: an earlier SEV-Genoa ASK. The current ASK (serial 0x020002, testdata/fixtures/snp/ask.pem) is not listed. The Milan and Turin lists are empty. The SNP fixtures of the lab host (EPYC 8124P Siena) are signed under Genoa's ARK and ASK.",
+   "files": {
+    "genoa.crl": "a7177c27d88c5288dbfe5a81951e4a3b6210fa8b8c4d1ea1cf49c11884623022",
+    "milan.crl": "ed25d4bf564f383b5d26475f59bf4f111d419b3f03cf19c16598146426ba6584",
+    "turin.crl": "736c359524bab68e257380ff2174f1aa7792aadb561b5959eafbcce9d86356d5"
+   }
+  },
+  {
+   "dir": "ocsp/se-c01",
+   "kind": "gpu-ocsp",
+   "board": "the card of gpu/se-c01 (device identity 416CDBAC6F9CDB0C5A)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:41Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "cmd/nvgpu-ocsp check -o <dir> testdata/fixtures/gpu/se-c01 (POST to https://ocsp.ndis.nvidia.com/, one request per certificate, SHA-384 CertID): NVIDIA's responses for the chain's device identity certificate and the two intermediate CAs, asked with the nonce in ocsp-nonce.hex = gpuattest.OCSPNonce(the capture's nonce.hex). gpu0-<M>.ocsp is the response for the chain's certificate M+1 (leaf = 0).",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "All good, valid 24 h (nextUpdate 2026-12-29T02:11:41Z), each signed by a delegated responder that the certificate's issuing CA issued (extended key usage OCSP signing). The responses name the device (serial 416CDBAC6F9CDB0C5A), as the capture's chain already does.",
+   "files": {
+    "gpu0-0.ocsp": "dbe096dd13dde041b4608da7b70a7e54480c700842feac75561d3de94ae36d4f",
+    "gpu0-1.ocsp": "6b035786c1342a94cfbe414fc4a9078cbf7375911432e950bf5d827a43e3a9b4",
+    "gpu0-2.ocsp": "4f1e052ffa4d3a638284170854d60668cfbad7c0a7d5ffc61b7c5daf566e7a21",
+    "ocsp-nonce.hex": "9baa05ce367232197622ab2d4f490fde86816ffe736d291d386770a7696a30ee"
+   }
+  },
+  {
+   "dir": "ocsp/maxq-c01",
+   "kind": "gpu-ocsp",
+   "board": "the card of gpu/maxq-c01 (device identity 4117BE24CEC7863AD4)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:42Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "as ocsp/se-c01, for testdata/fixtures/gpu/maxq-c01",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "Same intermediate CAs and responders as ocsp/se-c01, another card and another nonce.",
+   "files": {
+    "gpu0-0.ocsp": "0ce7cd477e7a708f849c0c8799e9245fed4c1b4a88edaf6e51ce2d7767181475",
+    "gpu0-1.ocsp": "ad05869601caf1fb0ddbecbf843b271b1f2c3a090e5389a597d8c9dd813471f5",
+    "gpu0-2.ocsp": "60d24adfd0d7fa7e0ee2a9eb535eddd230a0f9d48ddd8112697daf76b63f262c",
+    "ocsp-nonce.hex": "6f0e7c1dd63fbfe1ce2dacfb82a3c3f35a8581b17667a134a4a231d8d130528e"
+   }
+  },
+  {
+   "dir": "ocsp/h100-580-c01",
+   "kind": "gpu-ocsp",
+   "board": "the card of gpu/h100-580-c01 (H100, device identity 41F9275522AB528809)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:42Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "as ocsp/se-c01, for testdata/fixtures/gpu/h100-580-c01",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "Hopper chain: other intermediate CAs (NVIDIA GH100 Provisioner ICA 1, NVIDIA GH100 Identity) and their responders; the identity CA's response is signed by the same root-level responder as Blackwell's.",
+   "files": {
+    "gpu0-0.ocsp": "0cceebe66b959180d127adf79be7af529598a3c8c73fad01729de8937cf31370",
+    "gpu0-1.ocsp": "d969b7fb33214ccac2e046314b18cb23579444be1114c93179f1db41a6370a7e",
+    "gpu0-2.ocsp": "d32cb92263aff7ccf8622f91c3d1fb49a577380bcba383488c7b93c36b0e4fc3",
+    "ocsp-nonce.hex": "ccdae912c87e0b794b33acc73a331b2ce15c249ee89059552d316f73db086af4"
+   }
+  },
+  {
+   "dir": "ocsp/g4-se-drv620-c01",
+   "kind": "gpu-ocsp",
+   "board": "the card of gpu/g4-se-drv620-c01 (device identity 41699D38F518EB60AB)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:42Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "as ocsp/se-c01, for testdata/fixtures/gpu/g4-se-drv620-c01",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "A cloud provider's Blackwell Server Edition card (GCP G4).",
+   "files": {
+    "gpu0-0.ocsp": "93c669042fb8a21dbfe5fdbf9ecbca43cd1d7dfbd3ea5a0df64b731ae2b56991",
+    "gpu0-1.ocsp": "e6eafe7cc49f1b571f018bcbf8322994e3c0c4512d7c7260077ca29c0dfccaf9",
+    "gpu0-2.ocsp": "435ef0d2d7ae212cf6a6b424139efc5c4769ed44c20c2699e2b90cfb3fa72d1a",
+    "ocsp-nonce.hex": "3d17cc1afbe064cf351fa20fb0289dc720bd168729d4e7cfcd3281a7290ddbbf"
+   }
+  },
+  {
+   "dir": "ocsp/e2e-v2-both-mb-02",
+   "kind": "gpu-ocsp-e2e",
+   "board": "the two cards of e2e-v2/both-mb-02 (GPU 0 Max-Q 4117BE24CEC7863AD4, GPU 1 Server Edition 416CDBAC6F9CDB0C5A)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:43Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "cmd/nvgpu-ocsp check -o <dir> -trust-domain example.org -challenge <e2e-v2/both-mb-02/challenge.hex> testdata/fixtures/e2e-v2/both-mb-02/evidence.json: the responses an agent with gpu_ocsp = true would have stapled for that recorded challenge (nonce in ocsp-nonce.hex = OCSPNonce(GPUNonce(trust domain, challenge))). gpu<N>-<M>.ocsp is GPU N's response for its chain's certificate M+1.",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "Fetched 27 days after the attestation was recorded: tests replay the recorded evidence with these responses stapled, at verify_time. The SNP report of the recording does not commit to them (by design: DESIGN \u00a714).",
+   "files": {
+    "gpu0-0.ocsp": "c09cf906f4c7750a873d653a0fa643eb0d8a4903e5b640f100ec0879b6b35d1d",
+    "gpu0-1.ocsp": "c5de5d16d0c5b18edd8a2cb821bdea93a5054063a36149e7a38357fb3e58987e",
+    "gpu0-2.ocsp": "cad389399b467550d41824978677e7fb10c59f866e85a28e1abe3c51f50c81af",
+    "gpu1-0.ocsp": "1233dfc635abc8cc4baa6a69007931cbe1a90bf30dc1ef318d2d6ad9bcbc4bde",
+    "gpu1-1.ocsp": "c5de5d16d0c5b18edd8a2cb821bdea93a5054063a36149e7a38357fb3e58987e",
+    "gpu1-2.ocsp": "cad389399b467550d41824978677e7fb10c59f866e85a28e1abe3c51f50c81af",
+    "ocsp-nonce.hex": "c71a61d412a1e81d909f80900c79c93a421a930d270e4f920a81245d060d154f"
+   }
+  },
+  {
+   "dir": "ocsp/e2e-gcp-a580-gpu-01",
+   "kind": "gpu-ocsp-e2e",
+   "board": "the H100 of e2e-gcp/a580-gpu-01 (device identity 41F9275522AB528809)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:43Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "as ocsp/e2e-v2-both-mb-02, for the recorded nvidia_gpu attestation e2e-gcp/a580-gpu-01",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "Replayed by internal/gpuserver and internal/crosscheck.",
+   "files": {
+    "gpu0-0.ocsp": "37e9ffecda8362ef51d71e840bbf8185f6c8daabdeb91159b6090ccd00755776",
+    "gpu0-1.ocsp": "a606907f666de8644b7a6dd8bd891c60ed06a810a7776cbe885dbb6ca6e4f972",
+    "gpu0-2.ocsp": "ea03400c3d794d89c3a0398905b5d3669d589164a17eb85cf21a00e679036c9d",
+    "ocsp-nonce.hex": "6303ba76761d15d7bb7cb2d9bac606d7bc45dda8cca91883d775b7953e38195f"
+   }
+  },
+  {
+   "dir": "ocsp/e2e-gcp-b595-tdx-01",
+   "kind": "gpu-ocsp-e2e",
+   "board": "the H100 of e2e-gcp/b595-tdx-01 (device identity 41BEBB54D8CA146D3C)",
+   "host": "n/a (NVIDIA's OCSP responder, public)",
+   "captured": "2026-12-28T02:11:43Z",
+   "verify_time": "2026-12-28T02:12:00Z",
+   "how": "as ocsp/e2e-v2-both-mb-02, for the recorded nvidia_gpu_tdx attestation e2e-gcp/b595-tdx-01",
+   "source": "NVIDIA OCSP responder, fetched for the v0.3.0 revocation check",
+   "notes": "Replayed by internal/tdxserver and internal/crosscheck. At verify_time the Intel collateral of the intel group is still current (it stops being current on 2027-01-01).",
+   "files": {
+    "gpu0-0.ocsp": "ebfab3300fd8589952ab49faf2603ab42d606473a6c0e0a92a7b994d2f365662",
+    "gpu0-1.ocsp": "54b84a533f2700477004aac6692a537ccffede0ea66ea0be45cf524594228093",
+    "gpu0-2.ocsp": "1efb6be394f1b3fa07b81119e31f9e20116f854100fd21bd3292848cb71911f7",
+    "ocsp-nonce.hex": "cc824558b0ef69b65de41006cb4beb52bde1a239a9033c53e4062d5142869812"
+   }
+  },
+  {
+   "dir": "gpu/h100-595112-c01",
+   "kind": "gpu-capture",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885, a third card",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, CC status ON, ready state not-ready)",
+   "captured": "2026-12-28T03:38:52Z",
+   "how": "tools/attest-probe -raw -attestor gpu -td example.org in the TD (agent half: pkg/collector, as the nvidia_gpu agent collects), built from the v0.3.0 sources: report.bin = the SPDM measurement report, attestation-cert-chain.bin = the card's chain, nonce.hex = GPUNonce(example.org, the probe's own challenge)",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C (driver 595.112.07), raw recording gpu-01",
+   "notes": "Same VBIOS as gpu/h100-580-c01 and gpu/h100-595-c01, a third card and a third driver. The first real Hopper report in NVIDIA's NVDAOD 2.0 opaque-data layout (field 37 = min-SVN 4); the two earlier H100 captures are legacy. Against gpu/h100-595-c01 it differs in blocks 8, 22, 23, 32, 35, 40 and 41; block 35 is equal on the two earlier cards, so internal/testrefs builds its own synthetic split for this capture (HopperC). Block 10 is equal on all three.",
+   "files": {
+    "attestation-cert-chain.bin": "77ea8e2c133ec0a2af251a4208729c54f2e36a4069919da076c8f5ab463f2ef7",
+    "nonce.hex": "7686d11ef28785e7767ce5db0d3f096ab3fa478ed1146d61e8d454c36414fd08",
+    "report.bin": "5f6b8937ed94c5f00d10cc80f507584f284b16a862a6316fdc3aa6198bddf370"
+   }
+  },
+  {
+   "dir": "ocsp/h100-595112-c01",
+   "kind": "gpu-ocsp",
+   "board": "the card of gpu/h100-595112-c01 (H100, device identity 411BD76F072D8A0922)",
+   "host": "n/a (NVIDIA's OCSP responder, public); asked from the GCP Confidential VM of the 2026-12-28 run",
+   "captured": "2026-12-28T03:39:06Z",
+   "verify_time": "2026-12-28T03:39:07Z",
+   "how": "as ocsp/se-c01, for the capture gpu/h100-595112-c01, run in the TD that holds the card (cmd/nvgpu-ocsp check -o, built from the v0.3.0 sources): the same egress path an agent with gpu_ocsp = true uses",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, phase ocspcli, run 1 of 5",
+   "notes": "The only standalone responses fetched from the machine that holds the card. The five runs took 252 to 268 ms each for the three exchanges.",
+   "files": {
+    "gpu0-0.ocsp": "704487d837e5cb2a0dd1bf59994e4badb105413c66303f138211456520a9dc77",
+    "gpu0-1.ocsp": "c4ddb5eaa4e67d353ac7bef134f65917f48b63f4d04ec60515edbc1d5e820511",
+    "gpu0-2.ocsp": "aa74b14a6b08de602c8dc335ba01ade22c031c7a181111e997bdf54a4b8059e4",
+    "ocsp-nonce.hex": "afb94c48559339b5a426b507c37a33bb9ebef4189033065f294caf1b03cc1043"
+   }
+  },
+  {
+   "dir": "intel-2026-12-28",
+   "kind": "tdx-collateral",
+   "host": "n/a (Intel PCS, public)",
+   "captured": "2026-12-28T03:38:53Z",
+   "how": "cmd/tdx-collateral fetch -quote <VM C's quote> (Intel PCS v4: TCB info for FMSPC 00806f050000, TDX QE identity, platform-CA PCK CRL, root CA CRL), as Intel served them; TCB evaluation data number 20; current until 2027-01-27T02:34:26Z (PCK CRL nextUpdate)",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C: the collateral the live server loaded",
+   "notes": "Serves the c595 TDX recordings (every document in it was issued before the first of them). The intel group's file, 26 days older, is still current at that time and verifies them too (internal/tdxserver checks both).",
+   "files": {
+    "00806f050000.json": "3ad1519eb930f20185c9e68d855ce029f73802327d652acd10ec4411224c7e04"
+   }
+  },
+  {
+   "dir": "e2e-gcp/c595-tdx-ocsp-01",
+   "kind": "e2e-gcp-tdx-ocsp",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-28T03:39:15Z",
+   "how": "tools/attest-probe -ocsp in the TD (agent half: pkg/collector + evidence.Collect, then the agent's OCSP client: three requests to NVIDIA's responder with the nonce of this attestation) answered the live nvidia_gpu_tdx server's challenge; server plugins and probe built from the v0.3.0 sources, SPIRE v1.16.0 server on the same VM, trust domain example.org, gpu_ocsp = \"require\"; challenge.hex = the server's challenge, evidence.json = the exact challenge response with the three responses stapled, result.json = the probe's record (agent ID issued, TLS version and key exchange group of the attestation RPC), selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the live server's configuration (pins: this boot's MRTD and RTMR0-2); live policy: reference values = NVIDIA's RIMs for this VBIOS and driver fetched from NVIDIA's RIM service (not in this repository), uncovered_blocks = \"report\" because measurement block 10 is covered by neither RIM, hence gpu:coverage:partial in selectors.txt; the tests replay with SYNTHETIC vendor values that leave the same block uncovered (internal/testrefs, HopperCLiveFile)",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, matrix phase, recording require-tdx-ocsp, and the live server configuration",
+   "notes": "The first recording with responses fetched at attestation time, by the code path an agent with gpu_ocsp = true runs, and admitted by a live server that requires them: selectors.txt has gpu:ocsp:good. Replayed by internal/tdxserver and internal/crosscheck.",
+   "files": {
+    "challenge.hex": "3be37a0f49453d7db82be58eb960769c2b311a979a8cb18fcce35ead0f1cd2e3",
+    "evidence.json": "6d1133215981c2a9dbae87ade462fdb75a29d549ce7fe4782bc71181774178cc",
+    "result.json": "521b9116b8993c4d3bdecfaae8682cbfb230dbca7944ca126b878375e6d53d3a",
+    "selectors.txt": "5d26eac5c87c955e9e87919c1998797342b91fc735501d5247385b95addb9d55",
+    "server.conf": "cac4a86ec12cf1cda88aaf1f6d30bc284b2bb28ecc43b471760a89eb84fb9fa0"
+   }
+  },
+  {
+   "dir": "e2e-gcp/c595-tdx-plain-01",
+   "kind": "e2e-gcp-tdx-ocsp",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-28T03:39:12Z",
+   "how": "as e2e-gcp/c595-tdx-ocsp-01, without -ocsp (an agent with gpu_ocsp unset) and with gpu_ocsp = \"accept\" in the live server's configuration (server.conf)",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, matrix phase, recording accept-tdx-plain, and the live server configuration",
+   "notes": "Admitted live without gpu:ocsp:good. The same VM's server with gpu_ocsp = \"require\" refused such evidence live; the tests replay this recording under both policies.",
+   "files": {
+    "challenge.hex": "471f69b20c54d9947c51425a7172e11bd08c09679537caf683c090d8cb143540",
+    "evidence.json": "8c27c3b8d851a18e64b21d00783428ae404b51bb7567f9deadf6e7db64629bba",
+    "result.json": "2a703a6d946113df293b6814a9a32519eaf350bb7003d6a73355b3c1ec498b5d",
+    "selectors.txt": "a3c90a88e5e8e105ce9f61df78e86e3e6f3d88f8e5e02c88ac2826a7793c2667",
+    "server.conf": "bbc8c160488d7897614d060f2d5b6617a0cd9d983c59414a45d89d04aed67c4b"
+   }
+  },
+  {
+   "dir": "e2e-gcp/c595-tdx-ocsp-old-01",
+   "kind": "e2e-gcp-tdx-ocsp-refused",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-28T03:39:28Z",
+   "how": "tools/attest-probe -ocsp-from <an attestation admitted two seconds earlier> in the TD: fresh evidence for the live server's new challenge (quote and GPU report), with NVIDIA's genuine responses of the earlier attestation stapled in place of fresh ones; live nvidia_gpu_tdx server as for e2e-gcp/c595-tdx-ocsp-01 (gpu_ocsp = \"require\"); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record with the server's refusal",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, negative phase, recording tdx-old-responses",
+   "notes": "Refused live: the responses carry the nonce of another attestation. The tests replay it under the policy of e2e-gcp/c595-tdx-ocsp-01 and compare the refusal with the live server's, word for word.",
+   "files": {
+    "challenge.hex": "48635afbdaedaf4f6c12fc43728f0265bfdb9ced79a7df4c2bf3819112f58a56",
+    "evidence.json": "6d540e684fe978ba8dd68230399ba09d55efc9f9d7642d8c9357e24d7253b80e",
+    "result.json": "1e9943216b194bfceb0719b4224ecee12758b5830f09bc9e7b86da395ff13bb4"
+   }
+  },
+  {
+   "dir": "e2e-gcp/c595-gpu-ocsp-01",
+   "kind": "e2e-gcp-gpu-ocsp",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-28T03:39:14Z",
+   "how": "as e2e-gcp/c595-tdx-ocsp-01, for the GPU-only attestor nvidia_gpu (GPU-only wire format v1; no quote); server.conf = the live server's configuration (one file configures both attestors)",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, matrix phase, recording require-gpu-ocsp, and the live server configuration",
+   "notes": "Admitted live with gpu:ocsp:good under gpu_ocsp = \"require\". Replayed by internal/gpuserver and internal/crosscheck.",
+   "files": {
+    "challenge.hex": "901ec15ce98dad2bbd0bb18edc57a97f6dc6a822d1abd4c64da7d4d980bec71e",
+    "evidence.json": "aa00e7dc2b13cfa9b8ad3e93c39a0cd851dafdea2b4d35f22c2dbb1f0712c8e4",
+    "result.json": "9cec3a6ac76d239af892585e8f2f1fdc482678d43861e99565a77708ab4a76f6",
+    "selectors.txt": "ff9fa7f9cca1a3adeb3ef56723513b1aa6fbe0d6be9d914cbc4a3b398ecd0743",
+    "server.conf": "cac4a86ec12cf1cda88aaf1f6d30bc284b2bb28ecc43b471760a89eb84fb9fa0"
+   }
+  },
+  {
+   "dir": "e2e-gcp/c595-gpu-plain-01",
+   "kind": "e2e-gcp-gpu-ocsp",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-28T03:39:11Z",
+   "how": "as e2e-gcp/c595-gpu-ocsp-01, without -ocsp and with gpu_ocsp = \"accept\" in the live server's configuration (server.conf)",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, matrix phase, recording accept-gpu-plain, and the live server configuration",
+   "notes": "Admitted live without gpu:ocsp:good; replayed under accept and under require (refused).",
+   "files": {
+    "challenge.hex": "a1d25d13d64e671f93528c9b55308904cf4bdb8c4fdf89a0c8f41ffdf92ace24",
+    "evidence.json": "687d5c9ccb29349c4299245f09d58b494f90955bdf0555e7113c95d04801eb19",
+    "result.json": "1c0c5cd2fa928142b333abe091d1c9f5479462ee792cfa53e61ab08494d5db7c",
+    "selectors.txt": "d772f7ebd3c6c49a91fd2ceed8afed29eed693031fa4c9a06b018ab4bd83380b",
+    "server.conf": "bbc8c160488d7897614d060f2d5b6617a0cd9d983c59414a45d89d04aed67c4b"
+   }
+  },
+  {
+   "dir": "e2e-gcp/c595-gpu-ocsp-old-01",
+   "kind": "e2e-gcp-gpu-ocsp-refused",
+   "board": "NVIDIA H100 80GB HBM3 (H100 SXM5), GH100, project G520 SKU 0200 chip SKU 885",
+   "firmware": "VBIOS 96.00.db.00.02, driver 595.112.07 (open kernel modules); device identity 411BD76F072D8A0922",
+   "host": "GCP a3-highgpu-1g Confidential VM (Intel TDX, us-central1-a, Spot), Ubuntu 24.04.5 accelerator image (ubuntu-accelerator-2404-amd64-with-nvidia-595), kernel 7.0.0-1022-gcp, 200 GB boot disk; TD on a host with PCK PPID 39f19e876632bb6a7d34955f4be31fb1, FMSPC 00806f050000; GPU passed through, CC mode ON, GPU ready state NOT set when captured (first boot, not-ready)",
+   "captured": "2026-12-28T03:39:25Z",
+   "how": "as e2e-gcp/c595-tdx-ocsp-old-01, for the GPU-only attestor nvidia_gpu",
+   "source": "GCP run 2026-12-28 for v0.3.0, VM C, negative phase, recording gpu-old-responses",
+   "notes": "Refused live: the responses carry the nonce of another attestation. Replayed under the policy of e2e-gcp/c595-gpu-ocsp-01; the refusal is compared with the live server's.",
+   "files": {
+    "challenge.hex": "d47bdd6c894e5834363fb9984ee6a6d2f6de0cf680271ee14983e98e0e927ba8",
+    "evidence.json": "6fddb078d27830ffe2305ef112a1536022d66405ebf07f59b47a23fdbde31af5",
+    "result.json": "a538352ccab167d43be1255039f0ec15ea36942ffe347d3443c3a2cf63ac9955"
+   }
   }
  ]
 }

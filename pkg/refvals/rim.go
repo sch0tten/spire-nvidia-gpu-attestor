@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/sch0tten/spire-nvidia-gpu-attestor/internal/jsonstrict"
 )
@@ -241,7 +242,26 @@ func (s Store) Marshal() ([]byte, error) {
 // ErrRIMNotFound means NVIDIA's service has no RIM for the id (e.g. a VBIOS NVIDIA publishes none for).
 var ErrRIMNotFound = errors.New("RIM not found")
 
-// FetchRIM downloads one RIM-service document from NVIDIA (base = RIMServiceURL unless testing).
+// RIMClient returns the HTTP client the tools use for NVIDIA's RIM service: a timeout for the whole exchange, and
+// redirects followed only over HTTPS to the host first asked. The RIM's XML signature is not verified (docs/DESIGN.md
+// §1), so the TLS channel to NVIDIA's host is all that authenticates a fetched RIM; Go's default policy follows a
+// redirect to any host and to plain HTTP, which would move that trust to wherever the redirect points.
+func RIMClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, CheckRedirect: sameHostHTTPS}
+}
+
+func sameHostHTTPS(req *http.Request, via []*http.Request) error {
+	if len(via) > 3 {
+		return errors.New("stopped after 3 redirects")
+	}
+	if first := via[0].URL; req.URL.Scheme != "https" || req.URL.Host != first.Host {
+		return fmt.Errorf("refusing a redirect from %s to %s://%s: only HTTPS redirects on the same host are followed",
+			first.Host, req.URL.Scheme, req.URL.Host)
+	}
+	return nil
+}
+
+// FetchRIM downloads one RIM-service document from NVIDIA (base = RIMServiceURL unless testing). Use RIMClient for c.
 func FetchRIM(ctx context.Context, c *http.Client, base, id string) ([]byte, error) {
 	if !rimID.MatchString(id) {
 		return nil, fmt.Errorf("invalid RIM id %q", id)

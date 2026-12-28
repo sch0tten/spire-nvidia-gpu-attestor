@@ -100,10 +100,10 @@ func FuzzSignedReport(f *testing.F) {
 	})
 }
 
-// INFO: the parser does not pin the SPDM version byte, the request attributes or the slot: a validly signed report
-// with version 0x12, "all measurements" replaced by another operation, or slot 3 is parsed the same way. With the
-// measurement checks (every reference block must be present) no bypass follows; noted because the signature scheme
-// the verifier implements is the SPDM 1.1 one only.
+// INFO: the parser does not pin the SPDM version byte or the slot: a validly signed report with version 0x12 or
+// slot 3 is parsed the same way. No bypass follows; noted because the signature scheme the verifier implements is the
+// SPDM 1.1 one only. (The measurement operation and the signature-requested attribute were in this list until the
+// v0.3.0 audit, finding A2: they are pinned now, see audit_v030_test.go.)
 func TestBT_INFO_RequestHeaderFieldsNotPinned(t *testing.T) {
 	ca := bttest.NewCA(t)
 	dev := ca.NewDevice(t, "BT01")
@@ -113,8 +113,6 @@ func TestBT_INFO_RequestHeaderFieldsNotPinned(t *testing.T) {
 	for name, edit := range map[string]func(r *bttest.Report){
 		"SPDM version 0x12 in the request":  func(r *bttest.Report) { r.Request[0] = 0x12 },
 		"SPDM version 0x10 in the response": func(r *bttest.Report) { r.RespHdr[0] = 0x10 },
-		"no signature-requested attribute":  func(r *bttest.Report) { r.Request[2] = 0 },
-		"measurement operation 0x05":        func(r *bttest.Report) { r.Request[3] = 5 },
 		"slot 3":                            func(r *bttest.Report) { r.Request[36] = 3 },
 	} {
 		r := bttest.ParseReport(t, raw).SetNonce(n)

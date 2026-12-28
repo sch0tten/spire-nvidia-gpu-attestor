@@ -32,7 +32,7 @@ type Manifest struct {
 // Group is one capture (a directory) with its provenance.
 type Group struct {
 	Dir        string            `json:"dir"`
-	Kind       string            `json:"kind"` // gpu-capture | snp-capture | refvals | e2e | e2e-v2 | cc-mode | e2e-gcp-gpu | e2e-gcp-tdx | e2e-gcp-tdx-raw | tdx-collateral
+	Kind       string            `json:"kind"` // gpu-capture | snp-capture | refvals | e2e | e2e-v2 | cc-mode | e2e-gcp-gpu | e2e-gcp-tdx | e2e-gcp-tdx-raw | tdx-collateral | amd-crl | gpu-ocsp | gpu-ocsp-e2e
 	Board      string            `json:"board,omitempty"`
 	Firmware   string            `json:"firmware,omitempty"`
 	Host       string            `json:"host"`
@@ -156,6 +156,79 @@ func GPU(t testing.TB, name string) (report, chain, nonce []byte) {
 		t.Fatal(err)
 	}
 	return report, chain, n
+}
+
+// OCSP returns NVIDIA's recorded OCSP responses of ocsp/<name>: for each GPU the responses in chain order (from the
+// device identity certificate up), and the OCSP nonce they were asked with. The group's Time is when they are valid.
+func OCSP(t testing.TB, name string) (responses [][][]byte, nonce []byte) {
+	t.Helper()
+	g := GroupOf(t, "ocsp/"+name)
+	for gpu := 0; ; gpu++ {
+		var one [][]byte
+		for i := 0; ; i++ {
+			f := fmt.Sprintf("gpu%d-%d.ocsp", gpu, i)
+			if _, ok := g.Files[f]; !ok {
+				break
+			}
+			one = append(one, Read(t, g.Dir, f))
+		}
+		if len(one) == 0 {
+			break
+		}
+		responses = append(responses, one)
+	}
+	if len(responses) == 0 {
+		t.Fatalf("fixture group %s holds no OCSP response", g.Dir)
+	}
+	n, err := hex.DecodeString(strings.TrimSpace(string(Read(t, g.Dir, "ocsp-nonce.hex"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return responses, n
+}
+
+// StapleOCSP returns recorded evidence (JSON of any of the three wire formats) with the responses of ocsp/<name>
+// stapled to its GPUs, as an agent with gpu_ocsp = true sends it. The GPU objects keep their report and chain bytes.
+func StapleOCSP(t testing.TB, evidence []byte, name string) []byte {
+	t.Helper()
+	responses, _ := OCSP(t, name)
+	return Staple(t, evidence, responses)
+}
+
+// Staple is StapleOCSP with the responses given: responses[i] goes to GPU i; a nil entry leaves that GPU without.
+func Staple(t testing.TB, evidence []byte, responses [][][]byte) []byte {
+	t.Helper()
+	var ev map[string]json.RawMessage
+	if err := json.Unmarshal(evidence, &ev); err != nil {
+		t.Fatal(err)
+	}
+	var gpus []map[string]json.RawMessage
+	if err := json.Unmarshal(ev["gpus"], &gpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(gpus) != len(responses) {
+		t.Fatalf("evidence has %d GPUs, %d sets of OCSP responses", len(gpus), len(responses))
+	}
+	for i, r := range responses {
+		if r == nil {
+			delete(gpus[i], "ocsp")
+			continue
+		}
+		b, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gpus[i]["ocsp"] = b
+	}
+	var err error
+	if ev["gpus"], err = json.Marshal(gpus); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // Refvals returns the paths of reference-value files (refvals/<name>).

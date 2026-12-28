@@ -1,6 +1,7 @@
 // Package jsonstrict closes two gaps of encoding/json for documents that carry security decisions: a key repeated in
 // one object (encoding/json lets the last one win silently) and, optionally, a key whose spelling differs from the
-// field's (encoding/json matches field names case-insensitively, so "GPUS" fills Gpus).
+// field's (encoding/json matches field names by Unicode case folding, so "GPUS" fills Gpus, and so does a spelling
+// with U+017F for "s").
 package jsonstrict
 
 import (
@@ -10,12 +11,30 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 )
 
 // MaxDepth bounds nesting; the documents checked here are at most four levels deep.
 const MaxDepth = 32
 
-// CheckKeys walks raw and fails on a key repeated in one object (also when the two spellings differ only in case)
+// fold maps a key to one representative of every spelling encoding/json takes for the same struct field. That
+// relation is Unicode simple case folding (strings.EqualFold), not lower-casing: U+017F (long s) is a spelling of
+// "s" and U+212A (Kelvin sign) one of "k", and strings.ToLower leaves the first of them as it is. Each rune is
+// replaced by the smallest rune of its folding orbit, as encoding/json itself does.
+func fold(s string) string {
+	return strings.Map(func(r rune) rune {
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				return next
+			}
+			r = next
+		}
+	}, s)
+}
+
+// CheckKeys walks raw and fails on a key repeated in one object (also when the two spellings are equal under the case
+// folding encoding/json applies)
 // and, when exact is not nil, on any object key that is not in exact.
 func CheckKeys(raw []byte, exact map[string]bool) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
@@ -50,10 +69,11 @@ func walk(d *json.Decoder, exact map[string]bool, depth int) error {
 				return err
 			}
 			k, _ := kt.(string)
-			if prev, dup := seen[strings.ToLower(k)]; dup {
+			fk := fold(k)
+			if prev, dup := seen[fk]; dup {
 				return fmt.Errorf("key %q appears more than once in one object (also as %q)", k, prev)
 			}
-			seen[strings.ToLower(k)] = k
+			seen[fk] = k
 			if exact != nil && !exact[k] {
 				return fmt.Errorf("unexpected key %q", k)
 			}

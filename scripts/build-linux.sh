@@ -7,7 +7,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 ENGINE=${ENGINE:-$(command -v podman || command -v docker)}
-IMG=${GO_IMAGE:-docker.io/library/golang:1.27.4}
+IMG=${GO_IMAGE:-docker.io/library/golang:1.27.5}
 MODCACHE=$(go env GOMODCACHE 2>/dev/null || echo "$HOME/go/pkg/mod")
 LDFLAGS=$(scripts/version-ldflags.sh)
 mkdir -p bin "$MODCACHE" "${GOCACHE_DIR:-$HOME/.cache/spire-nvgpu-linux-gocache}"
@@ -23,6 +23,8 @@ mkdir -p bin "$MODCACHE" "${GOCACHE_DIR:-$HOME/.cache/spire-nvgpu-linux-gocache}
   CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o $o/nvidia-gpu-tdx-server ./cmd/nvidia-gpu-tdx-server
   CGO_ENABLED=1 go build -ldflags "$LDFLAGS" -o $o/nvidia-gpu-tdx-agent ./cmd/nvidia-gpu-tdx-agent
   CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o $o/tdx-collateral ./cmd/tdx-collateral
+  CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o $o/snp-crl ./cmd/snp-crl
+  CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o $o/nvgpu-ocsp ./cmd/nvgpu-ocsp
   (cd tools/attest-probe && CGO_ENABLED=1 go build -ldflags "$LDFLAGS" -o ../../$o/attest-probe .)
   mkdir -p bin/linux-arm64
   CGO_ENABLED=0 GOARCH=arm64 go build -ldflags "$LDFLAGS" -o bin/linux-arm64/nvidia-gpu-snp-server ./cmd/nvidia-gpu-snp-server

@@ -14,7 +14,7 @@ name=spire-nvidia-gpu-attestor_${v}_linux_${arch}
 stage=dist/$name
 rm -rf "$stage" && mkdir -p "$stage"
 export GOFLAGS=-trimpath
-for c in nvidia-gpu-snp-server nvidia-gpu-tdx-server nvidia-gpu-server nvgpu-inspect nvgpu-refvals tdx-collateral; do
+for c in nvidia-gpu-snp-server nvidia-gpu-tdx-server nvidia-gpu-server nvgpu-inspect nvgpu-refvals tdx-collateral snp-crl nvgpu-ocsp; do
   CGO_ENABLED=0 go build -ldflags "$LDFLAGS" -o "$stage/$c" "./cmd/$c"
 done
 for c in nvidia-gpu-snp-agent nvidia-gpu-tdx-agent nvidia-gpu-agent; do

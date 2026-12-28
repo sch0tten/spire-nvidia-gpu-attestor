@@ -45,6 +45,10 @@ type Config struct {
 	ArkPath  string `hcl:"ark_path"`
 	// AMD product: milan | genoa | siena | bergamo | turin. Siena/Bergamo need it (see pkg/snp).
 	AmdProduct string `hcl:"amd_product"`
+	// AMD's certificate revocation list for the product line (DER or PEM, from cmd/snp-crl fetch). Optional. When set,
+	// the list must be signed by the ARK, must be current at every attestation and must not list the ASK; a list past
+	// its nextUpdate refuses every attestation until a fresh one is fetched and the server restarted (DESIGN §14).
+	AmdCRL string `hcl:"amd_crl"`
 	// Minimum number of GPUs (default 1, at most evidence.MaxGPUs). Every GPU present must pass.
 	MinGPUs int `hcl:"min_gpus"`
 	// SNP launch measurements (96 hex digits) allowed to attest. Required, unless AllowAnySNPMeasurement is set. A
@@ -73,6 +77,10 @@ type Config struct {
 	// owner value lists must match too, blocks only it covers count as covered and give gpu:coverage:supplemented;
 	// it never replaces or relaxes a vendor digest). DESIGN §4.
 	OwnerValues string `hcl:"owner_values"`
+	// Revocation check of the GPU certificate chains with NVIDIA's OCSP responses, which the agent fetches for the
+	// attestation and staples (its gpu_ocsp = true): "off" (default), "accept" (verified when stapled; a node
+	// without them is admitted without the selector gpu:ocsp:good) or "require". DESIGN §14.
+	GPUOCSP string `hcl:"gpu_ocsp"`
 }
 
 type configured struct {
@@ -113,7 +121,7 @@ type Plugin struct {
 
 	// Test hooks. Production: certificates from files, random challenge, wall clock, wire format 2 (evidence.Decode,
 	// GPUNonce and SNPReportData with the trust domain). Tests of the M2 recordings swap in format 1.
-	newSNP        func(c *Config, now func() time.Time) (snp.Verifier, error)
+	newSNP        func(c *Config, now func() time.Time) (v snp.Verifier, warnings []string, err error)
 	decode        func(raw []byte) (*evidence.Evidence, error)
 	gpuNonceFor   func(trustDomain string, challenge []byte, gpuIndex int) []byte
 	reportDataFor func(trustDomain string, challenge []byte, gpus []nvgpu.Evidence) []byte
@@ -129,19 +137,8 @@ const DefaultChallengeTimeout = serverkit.DefaultChallengeTimeout
 // New returns a plugin with production defaults.
 func New() *Plugin {
 	return &Plugin{
-		logger: hclog.NewNullLogger(),
-		newSNP: func(c *Config, now func() time.Time) (snp.Verifier, error) {
-			prod, err := snp.ProductByName(c.AmdProduct)
-			if err != nil {
-				return nil, err
-			}
-			v, err := snp.NewCertVerifierFromFiles(c.VcekPath, c.AskPath, c.ArkPath, prod)
-			if err != nil {
-				return nil, err
-			}
-			v.Clock = now
-			return v, nil
-		},
+		logger:           hclog.NewNullLogger(),
+		newSNP:           productionVerifier,
 		decode:           evidence.Decode,
 		gpuNonceFor:      func(td string, ch []byte, _ int) []byte { return evidence.GPUNonce(td, ch) },
 		reportDataFor:    evidence.SNPReportData,
@@ -149,6 +146,60 @@ func New() *Plugin {
 		now:              time.Now,
 		challengeTimeout: DefaultChallengeTimeout,
 	}
+}
+
+// CRLWarnBefore: Configure warns when the AMD CRL stops being current within this time.
+const CRLWarnBefore = 7 * 24 * time.Hour
+
+// productionVerifier loads the offline VCEK store and, when amd_crl is set, AMD's revocation list. The list's
+// signature is verified here, and a list that already names the configured ASK is a configuration error; whether the
+// list is current is checked at every attestation (pkg/snp), so a list that has expired gives a warning here and
+// refusals later, like Intel's collateral.
+func productionVerifier(c *Config, now func() time.Time) (snp.Verifier, []string, error) {
+	prod, err := snp.ProductByName(c.AmdProduct)
+	if err != nil {
+		return nil, nil, err
+	}
+	v, err := snp.NewCertVerifierFromFiles(c.VcekPath, c.AskPath, c.ArkPath, prod)
+	if err != nil {
+		return nil, nil, err
+	}
+	v.Clock = now
+	// The chain the reports are verified against is go-sev-guest's built-in ARK and ASK of amd_product
+	// (snp.CRLSubject says why the files alone do not decide it).
+	ark, _, chainErr := v.CRLSubject()
+	if c.AmdCRL == "" {
+		if chainErr != nil {
+			// Not an error: a v0.2.0 configuration keeps working, and a report is refused or admitted as before.
+			return v, []string{fmt.Sprintf("vcek_path, ask_path and ark_path are not AMD's chain of amd_product %q (%v): reports "+
+				"are verified against AMD's ARK and ASK of the product line, which the server carries, and not against "+
+				"other certificates in these files", c.AmdProduct, chainErr)}, nil
+		}
+		return v, nil, nil
+	}
+	// The list is verified against, and looked up for, that chain: ark_path, ask_path and vcek_path must be it.
+	if chainErr != nil {
+		return nil, nil, fmt.Errorf("amd_crl needs ark_path, ask_path and vcek_path to be AMD's chain of amd_product %q: %w", c.AmdProduct, chainErr)
+	}
+	list, err := snp.LoadCRL(c.AmdCRL, ark.Raw)
+	if err != nil {
+		return nil, nil, fmt.Errorf("amd_crl: %w", err)
+	}
+	// A list that names the ASK stops the server whether or not the list is still current.
+	if err := v.UseCRL(list); err != nil {
+		return nil, nil, fmt.Errorf("amd_crl: %w", err)
+	}
+	at := now()
+	if stale := v.CRL.Current(at); stale != nil {
+		return v, []string{fmt.Sprintf("amd_crl is not current (%v): every SNP attestation fails until a fresh list is "+
+			"fetched (snp-crl fetch) and the server restarted", stale)}, nil
+	}
+	var warnings []string
+	if _, next := v.CRL.Window(); next.Sub(at) < CRLWarnBefore {
+		warnings = append(warnings, fmt.Sprintf("amd_crl stops being current in %s (%s): fetch a fresh list before then",
+			next.Sub(at).Round(time.Minute), next.UTC().Format(time.RFC3339)))
+	}
+	return v, warnings, nil
 }
 
 // SetLogger is called by the plugin framework.
@@ -188,10 +239,11 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 		return nil, nil, fmt.Errorf("plugin_data: %s required", strings.Join(missing, ", "))
 	}
 	gs := serverkit.GPUSettings{ReferenceValues: c.ReferenceValues, MinGPUs: c.MinGPUs, UncoveredBlocks: c.UncoveredBlocks,
-		OwnerValues: c.OwnerValues}
+		OwnerValues: c.OwnerValues, OCSP: c.GPUOCSP}
 	if err := gs.Check(); err != nil {
 		return nil, nil, err
 	}
+	warnings = append(warnings, gs.Warnings()...)
 	var allowed map[string]bool
 	switch {
 	case len(c.AllowedSNPMeasurements) > 0 && c.AllowAnySNPMeasurement:
@@ -245,10 +297,11 @@ func (p *Plugin) build(core *configv1.CoreConfiguration, text string) (*configur
 	if err != nil {
 		return nil, nil, err
 	}
-	sv, err := p.newSNP(c, p.now)
+	sv, snpWarnings, err := p.newSNP(c, p.now)
 	if err != nil {
 		return nil, nil, fmt.Errorf("SNP verifier: %w", err)
 	}
+	warnings = append(warnings, snpWarnings...)
 	ga, err := gs.Appraiser(refs, p.now)
 	if err != nil {
 		return nil, nil, err
@@ -358,6 +411,7 @@ func (p *Plugin) appraise(cfg *configured, ch []byte, ev *evidence.Evidence) (*n
 		}
 	}
 	serverkit.LogUncovered(p.logger, g.GPUs, "report_id", s.ReportID)
+	serverkit.LogOCSP(p.logger, g.GPUs, "report_id", s.ReportID)
 	values := append([]string{
 		"snp:measurement:" + s.Measurement,
 		fmt.Sprintf("snp:policy:%#x", s.PolicyRaw),

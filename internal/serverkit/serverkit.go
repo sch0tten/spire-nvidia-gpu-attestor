@@ -168,6 +168,9 @@ type GPUSettings struct {
 	// OwnerValues is owner_values: "fallback" (default, also "": an owner VBIOS value is used only where no usable
 	// vendor value exists) or "supplement" (also checked on top of a vendor VBIOS value; refvals.Options).
 	OwnerValues string
+	// OCSP is gpu_ocsp, the revocation check on the OCSP responses the agent staples (docs/DESIGN.md §14): "off"
+	// (default, also ""), "accept" (verified when present) or "require" (evidence without them is refused).
+	OCSP string
 }
 
 // Check validates the settings without loading anything.
@@ -184,6 +187,9 @@ func (s GPUSettings) Check() error {
 	}
 	if s.MinGPUs < 0 || s.MinGPUs > evidence.MaxGPUs {
 		return fmt.Errorf("min_gpus = %d: want 0-%d (0 means 1)", s.MinGPUs, evidence.MaxGPUs)
+	}
+	if _, err := gpuattest.ParseOCSPMode(s.OCSP); err != nil {
+		return err
 	}
 	return nil
 }
@@ -213,7 +219,33 @@ func (s GPUSettings) Appraiser(refs refvals.Refs, now func() time.Time) (*gpuatt
 	}
 	ga.AllowUncovered = s.UncoveredBlocks == "report"
 	ga.OwnerSupplement = s.OwnerValues == "supplement"
+	if ga.OCSP, err = gpuattest.ParseOCSPMode(s.OCSP); err != nil {
+		return nil, err
+	}
 	return ga, nil
+}
+
+// Warnings are the GPU settings a server warns about at Configure (and returns from Validate). With gpu_ocsp =
+// "accept" a node whose agent staples nothing is still admitted, so the check holds only for entries that name the
+// selector.
+func (s GPUSettings) Warnings() []string {
+	if s.OCSP == gpuattest.OCSPAcceptName {
+		return []string{"gpu_ocsp = \"accept\": NVIDIA's OCSP responses are verified when an agent staples them, and a node " +
+			"whose agent staples none is still admitted. Entries must name the selector " + gpuattest.OCSPSelector +
+			" to exclude such a node; gpu_ocsp = \"require\" refuses it"}
+	}
+	return nil
+}
+
+// LogOCSP logs, at Debug, the revocation statuses verified for each GPU; kv names the node.
+func LogOCSP(l hclog.Logger, gpus []gpuattest.GPU, kv ...any) {
+	for i, gpu := range gpus {
+		for _, st := range gpu.OCSP {
+			args := append(append([]any{}, kv...), "gpu", i, "certificate", st.Subject, "serial", st.Serial,
+				"responder", st.Responder, "produced_at", st.ProducedAt.UTC().Format(time.RFC3339))
+			l.Debug("GPU certificate not revoked (OCSP)", args...)
+		}
+	}
 }
 
 // LogUncovered logs, at Info, every GPU accepted with blocks no reference value covers (uncovered_blocks = "report");

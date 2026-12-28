@@ -250,22 +250,26 @@ func TestBT_INFO_SignatureMalleability(t *testing.T) {
 	}
 }
 
-// INFO: identity strings from the signed opaque data go into the arch, RIM ids and selectors unvalidated.
-// Only genuine firmware can sign them, but a chip name that merely starts with "GB" is "blackwell", and NULs,
-// colons, spaces and newlines pass straight into the driver RIM id and the selector value.
-func TestBT_INFO_IdentityStringsUnvalidated(t *testing.T) {
+// Regression (an INFO case until the v0.3.0 audit, finding A3): identity strings from the signed opaque data went into
+// the arch, RIM ids and selectors unvalidated, so a chip name with NULs, colons, spaces and newlines passed straight
+// into the driver RIM id and the selector value. Such a report is refused now. (Only genuine firmware can sign these
+// fields; a chip name that merely starts with "GB" still reads as "blackwell", which decides nothing by itself.)
+func TestBT_IdentityStringsValidated(t *testing.T) {
 	a, ca := synthetic(t)
 	const opChipInfo = 35
 	ev := clone(t, ca.NewDevice(t, "BT01"), "maxq-c01", func(r *bttest.Report) { r.SetOpaque(opChipInfo, []byte("GBogus\x00:x y\n")) })
 	v := &nvgpu.Verifier{Roots: ca.Pool(), Clock: a.Verifier.Clock}
+	if f, err := v.Verify(ev, btNonce); err == nil || !strings.Contains(err.Error(), "identity field chip") {
+		t.Fatalf("chip info with separators and control characters: %v (facts %+v)", err, f)
+	}
+	ev = clone(t, ca.NewDevice(t, "BT02"), "maxq-c01", func(r *bttest.Report) { r.SetOpaque(opChipInfo, []byte("GBogus")) })
 	f, err := v.Verify(ev, btNonce)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Arch != "blackwell" || !strings.ContainsAny(f.DriverRimID, "\x00\n :") {
+	if f.Arch != "blackwell" || f.DriverRimID != "NV_GPU_CC_DRIVER_GBogus_"+f.DriverVersion {
 		t.Fatalf("arch %q driver rim %q", f.Arch, f.DriverRimID)
 	}
-	t.Logf("chip info %q -> arch %q, driver RIM id %q", f.ChipInfo, f.Arch, f.DriverRimID)
 }
 
 // HOLDS: an unknown architecture does not bypass appraisal (no reference values for its ids: refused), and the

@@ -306,6 +306,19 @@ func (c *CA) NewDeviceCN(t testing.TB, deviceSerial, cn string) *Device {
 	return d
 }
 
+// NewDeviceLeafCurve is NewDevice with the leaf (alias) key on another curve than P-384, which no NVIDIA device uses:
+// for the test that the verifier accepts P-384 leaf keys only.
+func (c *CA) NewDeviceLeafCurve(t testing.TB, deviceSerial string, curve elliptic.Curve) *Device {
+	t.Helper()
+	d := c.NewDevice(t, deviceSerial)
+	k, err := ecdsa.GenerateKey(curve, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.leafKey = k
+	return d
+}
+
 // OIDAlias (TCG DiceTcbInfoAlias, Blackwell) and OIDHopper (tcg-dice-TcbInfo with NVIDIA's Hopper layout) are the
 // FWID extension OIDs pkg/nvgpu reads; the synthetic leaf certificates carry one of them.
 var (
