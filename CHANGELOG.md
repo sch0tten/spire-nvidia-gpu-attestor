@@ -94,6 +94,13 @@ DESIGN §14.3.
 
 - Duplicate JSON keys are detected with the case folding `encoding/json` applies, so a key spelt with U+017F or
   U+212A no longer passes as a different key (A4).
+- Test suite: a server that refuses before it reads the first message (a plugin that is not configured) could fail
+  a refusal test on a busy machine, because the refusal reached the test's client before its first send and the
+  send error was taken for a failure. It happened once on the public CI and was reproduced under load (112 of
+  40,000 runs). The four server test harnesses now read the server's status in that case. The plugins are
+  unchanged.
+- `scripts/ci.sh` prints what a failed test and a failed build printed; before, a failure on the public CI showed
+  the test's name only.
 
 ### Security
 

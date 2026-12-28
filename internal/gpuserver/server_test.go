@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -140,19 +142,25 @@ func gpuOnlyRaw(gpus []nvgpu.Evidence) []byte {
 	return b
 }
 
+// ended reports whether a Send failed only because the server had already ended the stream. A server may refuse
+// before it reads a message (a plugin that is not configured does). gRPC then makes Send return io.EOF and hands the
+// server's status to the next Recv, so that io.EOF is not a failure of the test: on a busy machine the refusal can
+// arrive before the first Send.
+func ended(err error) bool { return errors.Is(err, io.EOF) }
+
 func (h *harness) attest(t *testing.T, hello, resp []byte) (*nodeattestorv1.AgentAttributes, error) {
 	t.Helper()
 	stream, err := h.client.Attest(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := stream.Send(&nodeattestorv1.AttestRequest{Request: &nodeattestorv1.AttestRequest_Payload{Payload: hello}}); err != nil {
+	if err := stream.Send(&nodeattestorv1.AttestRequest{Request: &nodeattestorv1.AttestRequest_Payload{Payload: hello}}); err != nil && !ended(err) {
 		t.Fatal(err)
 	}
 	if _, err := stream.Recv(); err != nil { // the challenge; resp is fixed (a recording or a hostile answer)
 		return nil, err
 	}
-	if err := stream.Send(&nodeattestorv1.AttestRequest{Request: &nodeattestorv1.AttestRequest_ChallengeResponse{ChallengeResponse: resp}}); err != nil {
+	if err := stream.Send(&nodeattestorv1.AttestRequest{Request: &nodeattestorv1.AttestRequest_ChallengeResponse{ChallengeResponse: resp}}); err != nil && !ended(err) {
 		t.Fatal(err)
 	}
 	r, err := stream.Recv()

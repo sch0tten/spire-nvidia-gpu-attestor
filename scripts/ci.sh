@@ -55,7 +55,25 @@ step "go test -race (fixtures required)"
 # -json: count the tests that actually passed. Under amd64 emulation on an ARM host ThreadSanitizer aborts at start
 # and `go test` still says "ok" (seen 2026-11-30); the counts and the coverage floor below turn that into a failure.
 CGO_ENABLED=1 go test -race -count=1 -json -coverprofile="$OUT/cover.out" -covermode=atomic ./... > "$OUT/test.json" || {
-  grep -E '"Action":"fail"' "$OUT/test.json" | head -20; exit 1; }
+  grep -E '"Action":"fail"' "$OUT/test.json" | head -20
+  # What each failed test printed, and what a failed package printed outside its tests (a build error, a panic):
+  # the log of a remote runner is all there is to diagnose a failure that does not happen locally.
+  text='s/.*"Output":"((\\.|[^"\\])*)".*/\1/' # the Output string of an event, JSON escapes left as they are
+  grep -E '"Action":"fail".*"Test":' "$OUT/test.json" | sed -E 's/.*("Package":"[^"]*","Test":"[^"]*").*/\1/' | sort -u | head -20 |
+    while IFS= read -r key; do
+      echo "--- output of $key"
+      grep -F "\"Action\":\"output\",$key,\"Output\"" "$OUT/test.json" | sed -E "$text" | head -60
+    done
+  grep -E '"Action":"fail"' "$OUT/test.json" | grep -v '"Test":' | sed -E 's/.*("Package":"[^"]*").*/\1/' | sort -u | head -10 |
+    while IFS= read -r key; do
+      echo "--- output of $key outside its tests"
+      grep -F "\"Action\":\"output\",$key,\"Output\"" "$OUT/test.json" | sed -E "$text" | head -40
+    done
+  if grep -q -F '"Action":"build-output"' "$OUT/test.json"; then
+    echo "--- build output"
+    grep -F '"Action":"build-output"' "$OUT/test.json" | sed -E "$text" | head -40
+  fi
+  exit 1; }
 passed=$(grep -c '"Action":"pass","Package":"[^"]*","Test":' "$OUT/test.json" || true)
 failed=$(grep -c '"Action":"fail"' "$OUT/test.json" || true)
 skipped=$(grep -c '"Action":"skip","Package":"[^"]*","Test":' "$OUT/test.json" || true)

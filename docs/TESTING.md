@@ -18,6 +18,12 @@ is 93%.
 | `NVGPU_FETCH_RIMS=1 go test -run NVIDIA ./pkg/refvals` | conversion of NVIDIA's real RIMs, fetched for the run | network to NVIDIA's RIM service |
 | `tools/attest-probe` | a live attestation against a running SPIRE server, as an agent | a confidential VM with GPUs ([VALIDATION.md](VALIDATION.md)) |
 
+`make ci` runs the tests on the architecture of the machine it is on; on a machine that is not amd64 only the cgo
+build runs in an amd64 container, because the race detector does not start under emulation. The public CI is the
+amd64 run. When a test fails there, the CI script prints what the test printed. Outside a container, the script
+(`make ci-native`) needs the Go 1.27.5 toolchain itself first on `PATH`: with an older `go` command that switches
+toolchains, govulncheck fails to load the packages (seen with Go 1.22.2).
+
 The suite makes no network call: every vendor service is replaced by a recording or by a local server on a loopback
 socket. It reads no clock where a certificate or a response has a validity period: those tests run at the time
 recorded with the fixture (below).
@@ -57,6 +63,11 @@ synthetic input that is refused for that rule and no other.
   period and expect the refusal.
 - **The reason is part of the result.** A refusal test asserts the text of the error, not only that there is one, so
   that a case cannot pass because an earlier, unrelated check refused the input first.
+- **A send that finds the stream ended is not a failure.** A server may refuse before it reads the client's first
+  message (a plugin that is not configured does). gRPC then returns `io.EOF` from the client's send and the server's
+  status from the next receive. The stream harnesses of the server tests read that status. A harness that fails on
+  the `io.EOF` passes on an idle machine and fails now and then on a busy one, which is how v0.3.0 met it on the
+  public CI.
 - **Names say what kind of statement a test makes.**
 
   | name contains | statement |

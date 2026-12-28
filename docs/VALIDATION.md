@@ -19,7 +19,7 @@ Provenance and SHA-256 of every recording: [`testdata/fixtures/manifest.json`](.
   ([REVIEWS.md](REVIEWS.md));
 - the Google Cloud run of 2026-12-28 (row 5): the code of v0.3.0. Its binaries were built with `make build-linux`
   from the sources of this release after the audit and review fixes; what changed afterwards is tests, test helpers,
-  fixtures (that run's recordings) and documents. The binaries the release workflow publishes are built later from
+  fixtures (that run's recordings), the CI script and documents. The binaries the release workflow publishes are built later from
   the same sources and have not themselves run live.
 
 What v0.3.0 adds ran live on row 5 only, and only in part: the NVIDIA OCSP check on `nvidia_gpu_tdx` and
