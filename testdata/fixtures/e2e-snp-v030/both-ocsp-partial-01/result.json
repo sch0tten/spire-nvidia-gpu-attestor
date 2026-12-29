@@ -1,0 +1,15 @@
+{
+ "time": "2026-12-29T22:37:27.775978158Z",
+ "attestor": "nvidia_gpu_snp",
+ "mode": "live",
+ "challenge": "8fa9ee0c7f16fd0161692e6e00de6a46390b7dd88c162910bb37f4a847a3e3ea",
+ "refused": true,
+ "error": "nodeattestor(nvidia_gpu_snp): attestation refused (ref 7042450c): GPU 1 (device 416CDBAC6F9CDB0C5A): the evidence carries no OCSP responses and gpu_ocsp = \"require\" requires them (set gpu_ocsp = true in the agent's plugin_data)",
+ "code": "PermissionDenied",
+ "duration": "576ms",
+ "collect_ms": 526,
+ "ocsp": "stapled, partial",
+ "ocsp_ms": 437,
+ "tls": "TLS 1.3",
+ "tls_group": "X25519MLKEM768"
+}

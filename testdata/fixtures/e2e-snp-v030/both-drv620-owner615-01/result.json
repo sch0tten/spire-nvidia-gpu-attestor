@@ -1,0 +1,15 @@
+{
+ "time": "2026-12-29T22:42:43.516858764Z",
+ "attestor": "nvidia_gpu_snp",
+ "mode": "live",
+ "challenge": "221b41282cf784c7d042cba72c16844c99094c7d4d5e950e131d53266f5d07d6",
+ "refused": true,
+ "error": "nodeattestor(nvidia_gpu_snp): attestation refused (ref 26dd1118): GPU 0 (NV_GPU_VBIOS_G153_0520_865_98026A0003): measurement mismatch in blocks [44]",
+ "code": "PermissionDenied",
+ "duration": "645ms",
+ "collect_ms": 584,
+ "ocsp": "stapled",
+ "ocsp_ms": 478,
+ "tls": "TLS 1.3",
+ "tls_group": "X25519MLKEM768"
+}

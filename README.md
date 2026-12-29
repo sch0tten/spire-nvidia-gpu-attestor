@@ -91,10 +91,12 @@ Full notes: [v0.3.0 release notes](.github/release-notes/v0.3.0.md) · [CHANGELO
 
 ## Validated on
 
-- Bare-metal AMD EPYC with SEV-SNP and RTX PRO 6000 Blackwell (Server Edition and Max-Q)
-- Google Cloud Confidential VMs: Intel TDX with H100, and RTX PRO 6000 Blackwell (GPU-only)
+- **AMD SEV-SNP**: bare-metal AMD EPYC
+- **Intel TDX**: Google Cloud Confidential VMs
+- **NVIDIA Blackwell**: RTX PRO 6000 Blackwell, Server Edition and Max-Q
+- **NVIDIA Hopper**: H100
 
-Details, and what is not validated yet: [VALIDATION.md](docs/VALIDATION.md).
+The combinations that ran, and what is not validated yet: [VALIDATION.md](docs/VALIDATION.md).
 
 ## Install
 

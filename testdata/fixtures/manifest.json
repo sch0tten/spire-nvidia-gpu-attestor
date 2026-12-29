@@ -703,6 +703,268 @@
     "evidence.json": "6fddb078d27830ffe2305ef112a1536022d66405ebf07f59b47a23fdbde31af5",
     "result.json": "a538352ccab167d43be1255039f0ec15ea36942ffe347d3443c3a2cf63ac9955"
    }
+  },
+  {
+   "dir": "e2e-snp-v030/se-ocsp-01",
+   "kind": "e2e-snp-v030",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5), GB202, device identity 416CDBAC6F9CDB0C5A",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM published), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:15:46Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Admitted live with gpu:ocsp:good under gpu_ocsp = \"require\" and amd_crl. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "7a3548382cdbefe69a73fc4c4a4c0d09a872e2c36d9792c2cfdb7e77361f88c7",
+    "evidence.json": "78cde4b62610e62eddb7c09abc667329b59d31a37a7ec9288c2a594f35a2d258",
+    "result.json": "395603fb2886d9aff5d25ed9afd54be956abf36701313c2188cc89ef21d4cb79",
+    "selectors.txt": "4afa43120bde2e57b762977cc2e6f1e564c16625ab02ecc79fe08c0440de38d7",
+    "server.conf": "3d78a5686ee52f2c6b95042b45c85a1b04f6ce6e39bfa2e995c17acc4def6142"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/se-plain-01",
+   "kind": "e2e-snp-v030",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5), GB202, device identity 416CDBAC6F9CDB0C5A",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM published), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:15:41Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "No responses stapled; admitted live under gpu_ocsp = \"accept\" and amd_crl, without gpu:ocsp:good. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "13794f1750e357c24b7ef3c396c09547bde9613f0b203a5cb4cf39b25bf48503",
+    "evidence.json": "522bf5fd3e582777ef2ed97a6f3f69ff7a66691661beaec21d51f161b8497f32",
+    "result.json": "c25f23a0b1fdbd7bc598476e2509010bfc513ebe1b58eb4e9b0ef589208d608a",
+    "selectors.txt": "3b5cee5d0b348d36c9365082db7ba06ce0a55c9364b0cfe7c9ac99007cd24726",
+    "server.conf": "ef47195d164228f098cd8723b56f99e811cc24af1902c4684afc89a6e9662866"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/maxq-ocsp-01",
+   "kind": "e2e-snp-v030",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4), GB202, device identity 4117BE24CEC7863AD4",
+   "firmware": "VBIOS 98.02.6a.00.03 (NVIDIA publishes no VBIOS RIM for it; owner-enrolled), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:31:57Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Admitted live with gpu:ocsp:good under gpu_ocsp = \"require\" and amd_crl. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "5b2d414534a8bc1e359124096e701d1960c331bb63e1ec78c78ea5ddd020fe80",
+    "evidence.json": "930e455741adb25c60c6949053eb42c8988bee828e4603da032fb54abb2ae510",
+    "result.json": "c19b976f3c5167b64d3d0863ea70fd44c47a4670765bdca632a26511d4c733ab",
+    "selectors.txt": "eacf1aec1af52dd7e319e041521a5593bc812eb49aecdd4f77a3a5fddca507a0",
+    "server.conf": "917a8c091b05775051b3eb95198547087a0dc74fe037436613825013d30b3933"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/maxq-plain-01",
+   "kind": "e2e-snp-v030",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4), GB202, device identity 4117BE24CEC7863AD4",
+   "firmware": "VBIOS 98.02.6a.00.03 (NVIDIA publishes no VBIOS RIM for it; owner-enrolled), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:31:53Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "No responses stapled; admitted live under gpu_ocsp = \"accept\" and amd_crl. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "a09a010810c55c2ff0710590bb772c68246e076c665b85c2f9b398c6f7f3cb22",
+    "evidence.json": "d3793ad6e0301d82eaf77ee8d4b61825ae37b002f84ec05e4025cfa0766d11e2",
+    "result.json": "e7c53e02ca171a2b1ffb3d122faa23bbbef9c6fef4ea872b0102c029cfe6495e",
+    "selectors.txt": "d8ada75848fb24233ed3beaf9fea43314d00e72231b26e4b4d4f9898b1afc7cf",
+    "server.conf": "88b4c8755586bd27341c31e319c297defec5e2d673ff5c2f0c6a073771d1a24d"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-ocsp-01",
+   "kind": "e2e-snp-v030",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:37:11Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Two cards, six responses; admitted live with gpu:ocsp:good under gpu_ocsp = \"require\" and amd_crl. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "10768fc10e2fcc2e75ee7faecefdd2440153fa6e8dee1b211e2df7caae1188ba",
+    "evidence.json": "c7aa200e26eacc9cf1481cf95e8525ede057910d2e8ec099e1cc74baef27c0ff",
+    "result.json": "17e7088caac9da300c13096b28aa120152a098691ea50eaca65fe2504e114712",
+    "selectors.txt": "7f331e2f58524035f3d73ed4fac473b585b5a3c0e36db73ab326e82d3addf604",
+    "server.conf": "917a8c091b05775051b3eb95198547087a0dc74fe037436613825013d30b3933"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-plain-01",
+   "kind": "e2e-snp-v030",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:37:07Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "No responses stapled; admitted live under gpu_ocsp = \"accept\" and amd_crl. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "f88f6f1a4cfe3e5bc4f27d3dc04b9a24bcfda6f49e37e8369ec75ed375a35d07",
+    "evidence.json": "5d500ad55d80726bc0b4be39ed01b4e5c51725445d8e06c2fc9a283853691baa",
+    "result.json": "054076386921c11d81bd4675b40e4adc00816c273ac69716f5443cc7a67a8a72",
+    "selectors.txt": "6178dba9a9a0b936b4c9bc0c741fab912ba7a61526eb8120c9ea59eb81064e6a",
+    "server.conf": "88b4c8755586bd27341c31e319c297defec5e2d673ff5c2f0c6a073771d1a24d"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/se-drv620-ocsp-01",
+   "kind": "e2e-snp-v030",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5), GB202, device identity 416CDBAC6F9CDB0C5A",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM published), driver 620.70.10 (opaque data NVDAOD 2.0, driver RIM NV_GPU_CC_DRIVER_GB202_620.70.10)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:27:00Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Driver 620.70.10 against NVIDIA's driver RIM for it; admitted live with gpu:ocsp:good under gpu_ocsp = \"require\" and amd_crl. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "2a788b24d401707760e4bea5d88aa80e7c653fbbebaba2fa4037044b40cc2cbc",
+    "evidence.json": "ed605c5beb422c2bb0aff666eb36badd659014231668dad863a5a269aac2a1ca",
+    "result.json": "a06dab2ca8e22a6e06a4d86d387197d2f18d02c46d311ddb6ead0881649b3932",
+    "selectors.txt": "983ee3da81ea2b0977ed5942afebe29fbb21b8a725f0e2613f47d6bd675a6d37",
+    "server.conf": "f03155f8fda372639b74870e2973f8e1a5646a2b0bac6860ffe14266be85ea96"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-drv620-ocsp-01",
+   "kind": "e2e-snp-v030",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 620.70.10 (opaque data NVDAOD 2.0)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:47:25Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Both cards under driver 620.70.10, the Max-Q with an owner enrolment made under that driver; admitted live with gpu:ocsp:good. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "337a07a1fa48667f0f9adf348438fb2d2fbd89887de4e19e01a4ef4019a87a7e",
+    "evidence.json": "4251a00f2ca3063aacc56c9adbfdc102a55fdf097223867ccb3e417b0699b677",
+    "result.json": "943f1e8e1557f378ed84c917f36d58e3774ef42c48593408ebd3fb5fbe1de9a6",
+    "selectors.txt": "1261bf7939d6d092d2c54b19f2e7a1c241964012d629a302276bc1d6b6159a93",
+    "server.conf": "3b97dff6fcff8ecdd3267c925a7d7199878c4451614ddf6269659a4480206fe2"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-drv620-plain-01",
+   "kind": "e2e-snp-v030",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 620.70.10 (opaque data NVDAOD 2.0)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:47:21Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record, selectors.txt = the server's selectors for that agent (spire-server agent show), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "As both-drv620-ocsp-01 without responses; admitted live under gpu_ocsp = \"accept\". Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "44dc01554bab178e5587a6307f74be804a6b78284da9d047ca61618cdfe9b69b",
+    "evidence.json": "fc39bf999e29664f1f0bc331d7bcd89e7f556a382052b1f77d8af73381fc6fad",
+    "result.json": "c3ee4f2f54a4576285229662dae3b8adf74581c0570249032733fd954e45fecb",
+    "selectors.txt": "fe75f66e2773ea600605af2ca8e064e94088753ebf6c6518791cb7d7dd35d61b",
+    "server.conf": "61f4ba040d21aca05ce254e1c6cbd3c6af6ae4d61ed9d67028d48ed9c3ff90d3"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-ocsp-old-01",
+   "kind": "e2e-snp-v030-refused",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:37:28Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (the server's refusal), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Fresh evidence carrying the responses of an earlier attestation; refused live (the responses' nonce is not this attestation's). Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "04f074809828aa4cc6f9a314f81673c4700919456ddc758684c6bfd7137a298b",
+    "evidence.json": "148fb064c394a6b25fec58819d467e216ae911e7cb805a1c887ae59df5374526",
+    "result.json": "9bebe1cf14e572f399fdb0cbf17fc2bd207c50ee361118c1793dc4d6a40154e0",
+    "server.conf": "917a8c091b05775051b3eb95198547087a0dc74fe037436613825013d30b3933"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-ocsp-partial-01",
+   "kind": "e2e-snp-v030-refused",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 615.71.09",
+   "host": "SEV-SNP guest cvm-mb, image ccmb-v4 in owner mode: measured direct boot (OVMF.amdsev.fd + kernel 7.0.0-43 + initrd + command line, kernel-hashes), dm-verity root whose root hash ae2b5e18...4906 is on the measured command line and is also host_data, ID block signed by the lab's ccmb ID key (family ccmb-v1, image owner); the published v0.3.0 release binaries (linux_amd64) are in the image; launch measurement 42d208eb...9480, policy 0x30000; 24 vCPU, 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set",
+   "captured": "2026-12-29T22:37:27Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (the server's refusal), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Responses for one of the two cards only; refused live under gpu_ocsp = \"require\". Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "d128fdb24f9c1a63d7c46c4bd43a684b5475ada71c4d21eaa7345d8783c2adbc",
+    "evidence.json": "e5552c6f416fcb0b9f0b77561facd253a11ca7db0d23b5b5424ae163a0472285",
+    "result.json": "18775113cd6214e8f02b54010b8d8a05efcd1f78cd88fc8f4779e25676efead7",
+    "server.conf": "917a8c091b05775051b3eb95198547087a0dc74fe037436613825013d30b3933"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/both-drv620-owner615-01",
+   "kind": "e2e-snp-v030-refused",
+   "board": "both boards in one guest: Max-Q (GPU 0) + Server Edition (GPU 1); device identities 4117BE24CEC7863AD4, 416CDBAC6F9CDB0C5A",
+   "firmware": "Max-Q VBIOS 98.02.6a.00.03 (owner-enrolled), Server Edition VBIOS 98.02.8d.00.01 (NVIDIA RIM), driver 620.70.10 (opaque data NVDAOD 2.0)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:42:43Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org (with -ocsp: NVIDIA's OCSP responses fetched from NVIDIA's responder at attestation time and stapled, as an agent with gpu_ocsp = true does); challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (the server's refusal), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Both cards under driver 620.70.10 at a server that held the Max-Q's owner enrolment made under driver 615.71.09; refused live: block 44 of the Max-Q, which NVIDIA's driver RIM does not cover, has another digest under the new driver. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "b6af2e8afa0ff93813f049980f8fc4f846a7a49d63a9b97d1f3a198d0f2c22b4",
+    "evidence.json": "087d50ce0b082986c0d0c6672d76d8d0037ad2d0321d55dd3c62a294414d35d2",
+    "result.json": "1218cc32f92a285d9ab9d5e5a60cc60871711366224dfb303964bd825c075019",
+    "server.conf": "d6550aa62a6d4b6ee0f468f7cf808b0f85c9abb0bd3d2d733ca16c3e483a8ae5"
+   }
+  },
+  {
+   "dir": "e2e-snp-v030/se-drv620-norim-01",
+   "kind": "e2e-snp-v030-refused",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5), GB202, device identity 416CDBAC6F9CDB0C5A",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM published), driver 620.70.10 (opaque data NVDAOD 2.0, driver RIM NV_GPU_CC_DRIVER_GB202_620.70.10)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:26:05Z",
+   "how": "attest-probe of the published v0.3.0 release (the plugin's agent-half collector) inside the guest answered the challenge of a live SPIRE v1.16.0 server running the released nvidia-gpu-snp-server (sha256 bdb0b1e7...b8a2) on a second lab host, trust domain example.org; challenge.hex = the server's challenge, evidence.json = the exact challenge response, result.json = the probe's record (the server's refusal), server.conf = the configuration the live server ran (reference_values name NVIDIA's RIM-derived files and the owner enrolment on that host; the bind address, a lab address, is replaced by 127.0.0.1)",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "Driver 620.70.10 at a server that held NVIDIA's values for driver 615.71.09 only; refused live, naming the missing reference value. Replayed by internal/server.",
+   "files": {
+    "challenge.hex": "15726648b8924306c207c4585b329e41fcc304694dd3ca48f933e7b77b945a6a",
+    "evidence.json": "783317ea863c1ac7546d79d79eaebcb6d08980d87ee6b16ba76c42823c736a82",
+    "result.json": "e92c6d642e00a04bc6197453b47b640c259fc599caa20e91ed3ec207acedf761",
+    "server.conf": "ef47195d164228f098cd8723b56f99e811cc24af1902c4684afc89a6e9662866"
+   }
+  },
+  {
+   "dir": "gpu/se-drv620-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Server Edition (10de:2bb5), GB202, device identity 416CDBAC6F9CDB0C5A",
+   "firmware": "VBIOS 98.02.8d.00.01 (NVIDIA RIM published), driver 620.70.10 (opaque data NVDAOD 2.0, driver RIM NV_GPU_CC_DRIVER_GB202_620.70.10)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:26:03Z",
+   "how": "attest-probe -raw of the published v0.3.0 release inside the guest (NVML attestation report and certificate chain through the plugin's collector) with the GPU nonce the plugin derives for trust domain example.org and a local random challenge (nonce.hex); report.bin, attestation-cert-chain.bin as returned",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "The same card as gpu/se-c01 after a driver change: the opaque data is NVDAOD 2.0 and the driver RIM id names 620.70.10.",
+   "files": {
+    "attestation-cert-chain.bin": "8465b4602c578a93b7446de2b2b372f6057c328a51bfad38b9a2de46e96239d6",
+    "nonce.hex": "18f8e96191a12302aa5750eea157db64b61663280cd7083933d4cbfbc316c715",
+    "report.bin": "c46507c985d9f786052311bca5bcb1e44b438f0f704a116e5b0f3a67e4deefca"
+   }
+  },
+  {
+   "dir": "gpu/maxq-drv620-c01",
+   "kind": "gpu-capture",
+   "board": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (10de:2bb4), GB202, device identity 4117BE24CEC7863AD4",
+   "firmware": "VBIOS 98.02.6a.00.03 (NVIDIA publishes no VBIOS RIM for it), driver 620.70.10 (opaque data NVDAOD 2.0)",
+   "host": "SEV-SNP guest booted from disk (the launch measurement 856813ce...e55e covers the firmware only; no host_data, no ID block), Ubuntu 26.04.1, kernel 7.0.0-56-generic, NVIDIA driver 620.70.10 (open kernel modules, Ubuntu archive packages), 16 GiB; EPYC 8124P Siena host; cards passed through on vfio-pci, GPU CC mode on, ready state set; the published v0.3.0 release binaries copied into the guest",
+   "captured": "2026-12-29T22:42:31Z",
+   "how": "attest-probe -raw of the published v0.3.0 release inside the guest (NVML attestation report and certificate chain through the plugin's collector) with the GPU nonce the plugin derives for trust domain example.org and a local random challenge (nonce.hex); report.bin, attestation-cert-chain.bin as returned",
+   "source": "live run of the v0.3.0 release binaries on SEV-SNP with the lab's two Blackwell boards, 2026-12-29",
+   "notes": "The same card as gpu/maxq-c01 after a driver change. Its 19 VBIOS blocks and block 16 are unchanged; block 44, which NVIDIA's driver RIM does not cover, has another digest. The owner enrolment under driver 620.70.10 was made from this capture.",
+   "files": {
+    "attestation-cert-chain.bin": "b1410116b93235bb11a09e51616deb9d026bd18ecb49a2cbeba47cacd080e674",
+    "nonce.hex": "c7d6bc63aec6e22e0bad40ec1f9122c4330bebb4d21a0168f43821c0cdf5f83c",
+    "report.bin": "924357cb1c8f1716d13d63954e671f95cb7f59ef2346ebb6ad481f6531a6c264"
+   }
   }
  ]
 }

@@ -910,7 +910,7 @@ every VCEK chain under it is worthless.
 - *VLEK.* The plugin verifies VCEK chains only; the ASVK entries of the list are not looked at.
 - *The ARK.* A root cannot be revoked by its own list; it is pinned.
 
-**Tested, not validated.** The check ran on AMD's real lists (`testdata/fixtures/amd-crl`). `pkg/snp`: the lab's
+**Tested, and validated on one platform.** The check ran on AMD's real lists (`testdata/fixtures/amd-crl`). `pkg/snp`: the lab's
 recorded report and chain pass under the Genoa list; the serial AMD revoked in 2022, presented as the ASK, is refused
 with AMD's revocation date; a list is refused under another product line's ARK, when it only carries the ARK's name
 over another key, with any changed byte, outside its validity window, in another PEM type, with data after it (PEM
@@ -920,8 +920,10 @@ Milan attestation: it passes with Milan's chain and list, and is refused with an
 with a self-made ARK and list, and with another certificate in the ASK file. `internal/server`: the recorded
 attestations pass through the production plugin with the list, an expired list refuses every one of them and warns at
 Configure, the configuration errors, and a server without `amd_crl` behaves as v0.2.0. `cmd/snp-crl`: fetch writes
-nothing it cannot verify, and writes a list that names the ASK. Fuzz target `FuzzParseCRL`. The check has not run in
-a live attestation: the lab's SEV-SNP host was not available for this release (docs/VALIDATION.md). No test has a
+nothing it cannot verify, and writes a list that names the ASK. Fuzz target `FuzzParseCRL`. Validated on one platform
+(docs/VALIDATION.md row 6: the lab's EPYC 8124P with AMD's Genoa list, 2026-12-29, the v0.3.0 release binaries):
+every live `nvidia_gpu_snp` server of that run had `amd_crl` set, a server given Milan's list did not start, and the
+recordings replay with the list in force (`internal/server` `TestLiveV030*`). No test has a
 list in which the ARK revokes the current ASK with AMD's signature: only AMD can sign one. The tests that need such a
 list place it past the signature check, or use the certificate AMD did revoke in 2022.
 
@@ -1077,9 +1079,11 @@ Validated on one platform (docs/VALIDATION.md row 5: Google Cloud, Intel TDX, on
 `nvidia_gpu`, 2026-12-28, the v0.3.0 code): the three server modes, real spire-agents with `gpu_ocsp = true` through
 two renewals, a workload identity through a node entry on `gpu:ocsp:good`, and 27 refusals. The recordings of that
 run carry the responses the agent side stapled at attestation time; `internal/tdxserver`, `internal/gpuserver`
-(`TestV030*`) and `cmd/nvgpu-ocsp` replay them to the live server's selectors and to its refusal, word for word. Not
-run live: `nvidia_gpu_snp` with `gpu_ocsp`, and any Blackwell card (their responses in the fixtures were fetched
-after the attestations were recorded).
+(`TestV030*`) and `cmd/nvgpu-ocsp` replay them to the live server's selectors and to its refusal, word for word.
+Validated on a second platform (row 6: the lab's SEV-SNP host with the two RTX PRO 6000 Blackwell boards, alone and
+both in one guest, 2026-12-29, the v0.3.0 release binaries of `nvidia_gpu_snp`): the three server modes, real
+spire-agents through two renewals, a workload identity through `gpu:ocsp:good`, and the same refusal cases, among
+them responses for one of two boards only; `internal/server` `TestLiveV030*` replays those recordings.
 
 ### 14.3 The designs considered
 

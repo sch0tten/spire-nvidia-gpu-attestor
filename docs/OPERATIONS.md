@@ -110,6 +110,12 @@ All known limits are listed in one place, DESIGN §1 "Limits".
   VBIOS values cover, warns about `-blocks` that NVIDIA's driver value also covers (they change with the driver), and
   prints what the server decides with each `owner_values` mode. `nvgpu-inspect -rv vendor.json,owner.json
   [-owner-values supplement] <capture dir>` appraises a capture as a server would.
+- **Enrol again after a driver change.** A block that only the owner's value covers can change with the driver. On
+  the RTX PRO 6000 Blackwell Max-Q, block 44 has another digest under driver 620.70.10 than under 615.71.09, and a
+  server holding the earlier enrolment refuses the node with `measurement mismatch in blocks [44]`
+  (docs/VALIDATION.md row 6). Take a capture under the new driver, run `enroll -rv` with NVIDIA's value for that
+  driver, compare the result with the earlier enrolment (only such blocks may differ; the VBIOS blocks must not),
+  and give the server the new file together with NVIDIA's value for the new driver.
 
 Running a board that NVIDIA does not support for confidential computing is the operator's decision. The plugin only reports what it verified.
 
@@ -288,6 +294,8 @@ Genoa's. `fetch` writes nothing it could not verify against AMD's ARK for that p
   (weekly is ample), `check` the new file, move it over the old one, restart.
 - A list of another product line, or one that names the ASK (expired or not), stops the server at Configure.
 - `snp-crl check` exits 1 when a file has expired or names the ASK, so it can gate the restart.
+- `snp-crl fetch` writes the file with mode 0600. Run it as the user the SPIRE server runs as, or make the file
+  readable to that user (the list is public data); a server that cannot read it does not start and names the file.
 - **When AMD's list names the ASK**, `snp-crl fetch` still writes the file, prints `REFUSED: AMD revoked …` and exits
   1. Treat that exit as an incident and not as a failed download: AMD has revoked the key that signs the VCEKs of
   the product line. Put the list in place; the server then refuses to start with it, and no SNP node of that

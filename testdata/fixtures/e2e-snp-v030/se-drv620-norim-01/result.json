@@ -1,0 +1,13 @@
+{
+ "time": "2026-12-29T22:26:05.575352923Z",
+ "attestor": "nvidia_gpu_snp",
+ "mode": "live",
+ "challenge": "47783d0dd32794a5478dbd74f125a9e37454434f183903f49d6b64c77ae4576a",
+ "refused": true,
+ "error": "nodeattestor(nvidia_gpu_snp): attestation refused (ref 6b5dc030): GPU 0 (NV_GPU_VBIOS_G153_0210_895_98028D0001): no usable vendor driver reference value for NV_GPU_CC_DRIVER_GB202_620.70.10",
+ "code": "PermissionDenied",
+ "duration": "75ms",
+ "collect_ms": 46,
+ "tls": "TLS 1.3",
+ "tls_group": "X25519MLKEM768"
+}

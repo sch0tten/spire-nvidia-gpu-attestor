@@ -141,12 +141,22 @@ func VendorFile(t testing.TB) string {
 // coverage, which the server's default (uncovered_blocks = "refuse") requires.
 func OwnerFull(t testing.TB) refvals.Store {
 	t.Helper()
+	return ownerFullFrom(t, "maxq-c01", Vendor(t))
+}
+
+// ownerFullFrom is the owner enrolment (19 VBIOS blocks) extended with every non-zero block of a Max-Q capture that
+// neither it nor the driver value of that capture's driver in vendor covers.
+func ownerFullFrom(t testing.TB, capture string, vendor refvals.Store) refvals.Store {
+	t.Helper()
 	owner, err := refvals.Load(fixtures.Refvals(t, Owner)...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	mq := Facts(t, "maxq-c01")
-	driver := Vendor(t)[refvals.VendorPrefix+mq.DriverRimID]
+	mq := Facts(t, capture)
+	driver, ok := vendor[refvals.VendorPrefix+mq.DriverRimID]
+	if !ok {
+		t.Fatalf("%s: no synthetic driver value for %s", capture, mq.DriverRimID)
+	}
 	for id, v := range owner {
 		for idx, d := range mq.Measurements {
 			_, inV := v[idx]
@@ -158,6 +168,21 @@ func OwnerFull(t testing.TB) refvals.Store {
 		owner[id] = v
 	}
 	return owner
+}
+
+// The lab boards under driver 620.70.10 (testdata/fixtures/gpu, 2026-12-29): the cards of se-c01 and maxq-c01 after
+// a driver change.
+const (
+	SEDrv620   = "se-drv620-c01"
+	MaxQDrv620 = "maxq-drv620-c01"
+)
+
+// OwnerFullDrv620 is OwnerFull for the Max-Q under driver 620.70.10: the same 19 VBIOS blocks, and the blocks the
+// driver value of that driver (CaptureStore of the Server Edition under it) leaves uncovered, measured under it.
+// What `nvgpu-refvals enroll -rv` made live from this capture; it differs from OwnerFull in block 44.
+func OwnerFullDrv620(t testing.TB) refvals.Store {
+	t.Helper()
+	return ownerFullFrom(t, MaxQDrv620, CaptureStore(t, SEDrv620))
 }
 
 // OwnerFullFile is Write(t, OwnerFull(t)).

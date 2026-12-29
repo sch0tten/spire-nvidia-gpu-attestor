@@ -82,6 +82,26 @@ v0.3.0 sources, SPIRE v1.16.0; the VM was deleted after 17 minutes):
 - `intel-2026-12-28/00806f050000.json`: the collateral the live server loaded (current until 2027-01-27T02:34:26Z).
 - `ocsp/h100-595112-c01/`: responses for the standalone capture, fetched inside the VM (see the next section).
 
+**SEV-SNP + the lab's Blackwell boards, the v0.3.0 release binaries** (2026-12-29: the EPYC 8124P host and the two
+RTX PRO 6000 Blackwell boards of the first sections; the published v0.3.0 binaries in the guests and in a SPIRE
+v1.16.0 server on a second lab host; every server with AMD's Genoa list as `amd_crl`):
+- `e2e-snp-v030/{se,maxq,both}-ocsp-01`: live attestations of the measured-boot guest (image ccmb-v4, driver
+  615.71.09) whose evidence carries NVIDIA's OCSP responses, fetched at attestation time, admitted by a server with
+  `gpu_ocsp = "require"`: `selectors.txt` has `gpu:ocsp:good`. `{se,maxq,both}-plain-01`: the same guests without
+  responses, admitted under `gpu_ocsp = "accept"`.
+- `e2e-snp-v030/se-drv620-ocsp-01`, `both-drv620-{ocsp,plain}-01`: the same boards in a disk-boot guest under driver
+  620.70.10 (NVDAOD 2.0 reports), the Max-Q with an owner enrolment made under that driver.
+- Evidence the live server **refused** (`result.json` holds the refusal; no `selectors.txt`):
+  `both-ocsp-old-01` (fresh evidence with an earlier attestation's responses), `both-ocsp-partial-01` (responses
+  for one of the two boards), `both-drv620-owner615-01` (the Max-Q's enrolment made under driver 615.71.09: block
+  44) and `se-drv620-norim-01` (a server without NVIDIA's value for the new driver).
+- Each group carries the live `server.conf` (its bind address, a lab address, replaced by 127.0.0.1). The tests
+  replay all thirteen under those policies, with the repository's copies of AMD's certificates and list (the same
+  bytes the live server loaded) and one synthetic stand-in per reference-value file, and compare every agent ID,
+  selector and refusal text with the live server's (`internal/server` `TestLiveV030*`).
+- `gpu/se-drv620-c01`, `gpu/maxq-drv620-c01`: standalone captures of the two boards under driver 620.70.10
+  (`attest-probe -raw`): the cards of `gpu/se-c01` and `gpu/maxq-c01` after a driver change.
+
 **G4 Blackwell** (`g4-standard-48`, plain AMD SEV: no SNP report device, so only the GPU-only attestor applies; GPU
 CC mode on), two VMs and two cards:
 - `gpu/g4-se-c01` and `gpu/g4-se-ready-c01` (us-east5-a): an RTX PRO 6000 Blackwell Server Edition (VBIOS

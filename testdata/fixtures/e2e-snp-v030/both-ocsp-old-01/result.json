@@ -1,0 +1,14 @@
+{
+ "time": "2026-12-29T22:37:28.867981736Z",
+ "attestor": "nvidia_gpu_snp",
+ "mode": "live",
+ "challenge": "44718e5323bd25005c037db7bfe9e4f37c72d78a5d0ef87e05f6aca5098e9cf0",
+ "refused": true,
+ "error": "nodeattestor(nvidia_gpu_snp): attestation refused (ref 1cc0afed): GPU 0 (device 4117BE24CEC7863AD4): revocation check: OCSP response 0, for \"GB20X A01 GSP BROM\" (serial 4117BE24CEC7863AD4): the response's nonce is not the one of this attestation (a response to another request)",
+ "code": "PermissionDenied",
+ "duration": "135ms",
+ "collect_ms": 89,
+ "ocsp": "from good-01",
+ "tls": "TLS 1.3",
+ "tls_group": "X25519MLKEM768"
+}

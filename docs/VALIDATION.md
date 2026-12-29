@@ -13,18 +13,28 @@ pass proves, and every known limit, is in [DESIGN.md](DESIGN.md) §1 (§11 for `
 Provenance and SHA-256 of every recording: [`testdata/fixtures/manifest.json`](../testdata/fixtures/manifest.json) and
 [`testdata/fixtures/README.md`](../testdata/fixtures/README.md). All times are UTC.
 
+## Validated on
+
+- **AMD SEV-SNP**: EPYC 8124P (Siena), bare metal (rows 1 and 6)
+- **Intel TDX**: Google Cloud Confidential VMs (rows 3 and 5)
+- **NVIDIA Blackwell**: RTX PRO 6000 Blackwell, Server Edition and Max-Q Workstation Edition (rows 1, 4 and 6)
+- **NVIDIA Hopper**: H100 SXM5 80GB (rows 3 and 5)
+
+The matrix states which CPU TEE ran with which GPU; "Not validated, and why" lists the rest.
+
 **Which code ran.** Every live run used binaries built from this repository's sources on the day:
 - the SEV-SNP lab runs (2026-11-30 and 2026-12-01): pre-release code of v0.1.0;
 - the Google Cloud runs of 2026-12-02 (rows 3 and 4): pre-release code of v0.2.0, before the v0.2.0 review fixes
   ([REVIEWS.md](REVIEWS.md));
 - the Google Cloud run of 2026-12-28 (row 5): the code of v0.3.0. Its binaries were built with `make build-linux`
   from the sources of this release after the audit and review fixes; what changed afterwards is tests, test helpers,
-  fixtures (that run's recordings), the CI script and documents. The binaries the release workflow publishes are built later from
-  the same sources and have not themselves run live.
+  fixtures (that run's recordings), the CI script and documents;
+- the SEV-SNP lab run of 2026-12-29 (row 6): the binaries the release workflow published for v0.3.0 (the
+  `linux_amd64` archive; its checksums and its GitHub build provenance attestation were verified before use).
 
-What v0.3.0 adds ran live on row 5 only, and only in part: the NVIDIA OCSP check on `nvidia_gpu_tdx` and
-`nvidia_gpu`. The AMD CRL check and `nvidia_gpu_snp` with OCSP have not run live ("Not validated", below). On rows
-1 to 4 the evidence for v0.3.0 is the replay of the earlier recordings by its own tests.
+What v0.3.0 adds ran live on rows 5 and 6: the NVIDIA OCSP check on all three attestors, with Hopper and with
+Blackwell cards, with one and with two GPUs, and the AMD CRL check in every `nvidia_gpu_snp` server of row 6. On
+rows 1 to 4 the evidence for v0.3.0 is the replay of the earlier recordings by its own tests.
 
 ## Matrix
 
@@ -36,8 +46,10 @@ What v0.3.0 adds ran live on row 5 only, and only in part: the NVIDIA OCSP check
 | 4 | Google Cloud Confidential VM, `g4-standard-48` (Spot, us-east5-a and us-west1-a); 2 VMs | AMD EPYC 9B45 (Turin); plain AMD SEV only: no `/dev/sev-guest`, no TDX, a vTPM | 1x RTX PRO 6000 Blackwell Server Edition (GB202); 2 cards: VBIOS 98.02.c4.00.02 with driver 595.91.07, and VBIOS 98.02.af.00.0d with 595.91.07 then 620.70.10; CC on, ready state not set and set | `nvidia_gpu` | live: 72 probe attestations, 3 real spire-agent attestations, 15 refusals, latency, ready state, a driver change (first real NVDAOD report), NVIDIA verifier cross-check | 2026-12-02 | `gpu/g4-se-c01`, `gpu/g4-se-ready-c01`, `gpu/g4-se-drv595-c01`, `gpu/g4-se-drv620-c01` |
 | 5 | Google Cloud Confidential VM, Intel TDX, `a3-highgpu-1g` (Spot, us-central1-a); 1 VM on a third host | as row 3: TDX, quote format 4, FMSPC 00806f050000, TCB UpToDate; another MRTD than row 3 | 1x H100 SXM5 80GB, VBIOS 96.00.db.00.02, a third card; driver 595.112.07; CC on, ready state not set | `nvidia_gpu_tdx`, `nvidia_gpu`, both with `gpu_ocsp` | live, v0.3.0 code: the three `gpu_ocsp` modes with responses stapled at attestation time, 100 probe attestations, 27 refusals, 10 real spire-agent attestations (4 of them renewals, 2 with SPIRE 1.17.0), a workload SVID through `gpu:ocsp:good`, latency with and without stapling, the key exchange of the attestation RPC | 2026-12-28 | `e2e-gcp/c595-*`, `gpu/h100-595112-c01`, `ocsp/h100-595112-c01`, `intel-2026-12-28/` |
 
+| 6 | Bare metal (lab): the host of row 1, KVM/QEMU SEV-SNP guests, measured direct boot and disk boot | as row 1 | the two boards of row 1, each alone and both in one guest, driver 615.71.09 (measured-boot image); the Server Edition and both boards under driver 620.70.10 (disk-boot guest); CC on, ready state set | `nvidia_gpu_snp` with `amd_crl` and `gpu_ocsp` | live, v0.3.0 release binaries: `amd_crl` in every server, the three `gpu_ocsp` modes with responses stapled at attestation time, 246 probe attestations, 80 refusals, 18 real spire-agent attestations (10 of them renewals), workload SVIDs through `gpu:ocsp:good`, latency with and without stapling, a driver change on both boards | 2026-12-29 | `e2e-snp-v030/`, `gpu/se-drv620-c01`, `gpu/maxq-drv620-c01` |
+
 "Probe attestation": `tools/attest-probe` (the agent half's collector, `pkg/collector` + `evidence.Collect`) answered
-the live server's challenge and the server returned an agent ID. With `-ocsp` (row 5) it then asks NVIDIA's responder
+the live server's challenge and the server returned an agent ID. With `-ocsp` (rows 5 and 6) it then asks NVIDIA's responder
 and staples the answers through the same package the agent plugins use. "Real spire-agent": the SPIRE agent binary
 with this plugin's agent half, attesting through SPIRE's own node API.
 
@@ -256,14 +268,103 @@ In total 100 probe attestations admitted (80 of them timed), 27 refused by the s
 **Not exercised on this row.** A reboot, the ready state set, and the cross-checks against independent verifiers
 (row 3 has those); two GPUs; a certificate NVIDIA revoked.
 
+## Row 6: bare metal, SEV-SNP with the Blackwell boards: the v0.3.0 release binaries
+
+**Platform.** The host and the two boards of row 1, for 45 minutes on 2026-12-29 (22:08-22:53); the same VCEK, ASK
+and ARK as in row 1. Guests of 16 GiB, SEV-SNP at VMPL 0, policy 0x30000; GPUs on vfio-pci, CC mode on (switched with
+NVIDIA's gpu-admin-tools, with no host reboot between the switch and the attestations), ready state set in the guest,
+the Server Edition capped at 300 W. SPIRE server 1.16.0 (official container image) with the released
+`nvidia-gpu-snp-server` on a separate lab host, as two servers of trust domains `example.org` and `acme.example`;
+the released `nvidia-gpu-snp-agent`, `attest-probe` and CLIs in the guests, with spire-agent 1.16.0.
+- *Measured-boot guest*: the image recipe of row 1 run 2 (kernel 7.0.0-43, driver 615.71.09, 24 vCPU), rebuilt with
+  the release binaries in it. Each launch had the launch measurement predicted when the image was built; the servers
+  pinned it together with `host_data` and the ID key digest.
+- *Disk-boot guest*, for the driver change: Ubuntu 26.04.1, kernel 7.0.0-56, NVIDIA driver 620.70.10 (open kernel
+  modules, Ubuntu's packages). Its launch measurement covers the firmware only (DESIGN §1); the servers pinned that
+  measurement and nothing else.
+
+Reference values: NVIDIA's RIMs for the Server Edition's VBIOS and for the drivers 615.71.09 and 620.70.10, fetched
+with the release's `nvgpu-refvals fetch`; for the Max-Q, the owner's enrolment (21 blocks, as in row 1).
+
+**Exercised, per GPU set.** Five sets: the Server Edition, the Max-Q and both boards in the measured-boot guest; the
+Server Edition and both boards in the disk-boot guest under driver 620.70.10.
+- *`amd_crl`.* Every server ran with AMD's Genoa list, fetched that day with `snp-crl fetch -product siena` (one
+  revoked certificate on it, not the ASK). In the measured-boot guest, per set: a server without the list admitted
+  the guest, a server given Milan's list did not start (`CRL issuer "CN=ARK-Milan,…" is not the ARK
+  "CN=ARK-Genoa,…"`), and the server with the Genoa list admitted the guest again.
+- *The three `gpu_ocsp` modes* (6 probe attestations per set, with and without stapled responses). `"off"` and
+  `"accept"` admitted both; `"require"` admitted stapled evidence and refused evidence without responses. The
+  selector `gpu:ocsp:good` appeared for stapled evidence under `"accept"` and `"require"` only, and stapling changed
+  nothing else: the agent ID and every other selector were the same (17 selectors against 16 for one board and 21
+  against 20 for two in the measured-boot guest; 12 against 11 and 16 against 15 in the disk-boot guest).
+- *Refusals: 80 by the server, 79 of them with the expected reason and one in a control (below).* Under `"require"`: one response dropped (`2 OCSP
+  responses for a chain that needs 3`); two responses swapped; one byte changed in a response; genuine responses
+  asked with another nonce; the responses of an attestation admitted seconds earlier, on fresh evidence (`the
+  response's nonce is not the one of this attestation`); that earlier evidence replayed whole and evidence bound to
+  another trust domain, at either server (`report nonce does not match`); no responses; with two boards, responses
+  for one board only. Under `"accept"`: a changed response and old responses, refused as under `"require"`. Under
+  `"off"`, evidence with a changed response was admitted: the responses are not read. Policy: a launch measurement
+  not on the allow-list; a terse refusal (`detailed_refusals` off: the reason is in the server log only); for the
+  sets with the Max-Q, no owner enrolment and an owner value with one changed hex digit. Control: the same guest
+  attested at the second server with evidence bound to that server's trust domain; in the Server Edition's
+  620.70.10 set that server had not been given NVIDIA's value for the new driver and refused the guest for it, and
+  the control passed in the two-board set.
+- *The agent side fails closed.* With the responder unreachable (`gpu_ocsp_url` at a closed port) the probe and a
+  real spire-agent sent no evidence; the error names the certificate.
+- *Real spire-agents.* The agent in the measured-boot image attested at boot in each of its three launches and a
+  workload got its X.509 SVID. In every set, an agent with `gpu_ocsp = true` attested at a server with `"require"`
+  and `spire-server agent show` listed `gpu:ocsp:good`; an agent without `gpu_ocsp` was refused; a workload got its
+  SVID through a node entry that requires `gpu:ocsp:good`; with `agent_ttl = "2m"` the agent re-attested twice,
+  about every 60 s, each time with fresh evidence and fresh responses. 18 real-agent attestations in all.
+- *The operator's tools in the guest.* `nvgpu-ocsp check` asked the responder for each card's chain, 95 times in
+  all (354 to 475 ms for the three exchanges); `nvgpu-ocsp verify` accepted the saved responses and the stapled evidence, and refused
+  that evidence for another challenge.
+
+In total 246 probe attestations admitted (200 of them timed), 80 refused by the server, 18 real-agent attestations.
+
+**Findings on this platform.**
+- *Latency* (n = 20 per cell, rate limit off, the server on another host of the same network; host governor
+  `performance`, guest vCPUs not pinned, another guest running on the host):
+
+  | GPU set | Without stapling: median (p95) | With stapling: median (p95) | Of which NVIDIA's responder: median (range) |
+  |---|---|---|---|
+  | Server Edition, 615.71.09 | 94 ms (106) | 467 ms (478) | 345 ms (324-363) |
+  | Max-Q, 615.71.09 | 94 ms (105) | 469 ms (499) | 344 ms (327-372) |
+  | both, 615.71.09 | 142 ms (240) | 657 ms (753) | 459 ms (410-487) |
+  | Server Edition, 620.70.10 | 86 ms (98) | 488 ms (534) | 372 ms (341-420) |
+  | both, 620.70.10 | 126 ms (136) | 625 ms (679) | 436 ms (406-474) |
+
+  One board costs three exchanges with the responder, two boards six; they account for the difference.
+- *The responses.* Every response stated `good`, was valid for 24 hours from the time it was produced and was signed
+  by the delegated responder of the certificate's issuing CA (`NVIDIA OCSP Responder L3 GB202 ICA 00000`, `NVIDIA
+  OCSP Responder L2 GB20X Identity`, `NVIDIA OCSP Responder L1-A 02`).
+- *Driver 620.70.10 on the lab boards.* Both boards report NVIDIA's NVDAOD 2.0 opaque-data layout with field 37 as
+  a min-SVN field (SVN 3 on the Server Edition, 2 on the Max-Q); under 615.71.09 the same cards report the legacy
+  layout. The VBIOS blocks keep their
+  digests. A server that holds NVIDIA's values for 615.71.09 only refuses the node and names the driver value it
+  lacks; with NVIDIA's RIM for 620.70.10 the Server Edition attests with full coverage.
+- *An owner enrolment follows the driver.* On the Max-Q, the 19 VBIOS blocks and block 16 keep their digests under
+  620.70.10 and block 44 changes. NVIDIA's driver RIM does not name block 44, so the owner's enrolment covers it:
+  the server holding the enrolment made under 615.71.09 refused the two-board guest (`measurement mismatch in blocks
+  [44]`; no probe of that run was admitted, and its 65 refusals are not in the totals above), and admitted it with
+  an enrolment made from a capture under the new driver (`nvgpu-refvals enroll -rv`). Operator guidance: OPERATIONS.
+- *The list file.* `snp-crl fetch` writes the list with mode 0600. A SPIRE server that runs as another user, as the
+  container of this run did, cannot read it and does not start; the error names the file (OPERATIONS).
+- *The attestation RPC in transit.* TLS 1.3 with X25519MLKEM768 in every attestation, as in row 5 (SPIRE 1.16.0
+  defaults).
+
+**Not exercised on this row.** The Max-Q alone under 620.70.10; the image's sealed and debug variants and the
+CC-mode test (row 1 has those); the cross-checks against independent verifiers; a certificate that NVIDIA or AMD
+revoked.
+
 ## Cross-checks against independent verifiers
 
 | What | Verifier | Result | Where it differs from this plugin |
 |---|---|---|---|
-| H100 GPU evidence, VM A (580.178.04) and VM B (595.91.07), on the live GPU | NVIDIA's `nv-local-gpu-verifier` 2.7.3 (NVIDIA's Python verifier; deprecated, end of support 2026-09-15, succeeded by NVIDIA's C++ attestation SDK) | "GPU Attestation is Successful" on both: chain, nonce, report signature, VBIOS and driver RIMs, "runtime measurements are matching with the golden measurements" | Measurement block 10, covered by neither RIM: the verifier passes without it; this plugin refuses it by default (`uncovered_blocks = "refuse"`) unless reported or covered by an owner supplement (DESIGN §4). The verifier also checks certificate revocation (OCSP); so does this plugin since v0.3.0 where `gpu_ocsp` is set (DESIGN §14.2; live on row 5, where NVIDIA's verifier was not run). |
+| H100 GPU evidence, VM A (580.178.04) and VM B (595.91.07), on the live GPU | NVIDIA's `nv-local-gpu-verifier` 2.7.3 (NVIDIA's Python verifier; deprecated, end of support 2026-09-15, succeeded by NVIDIA's C++ attestation SDK) | "GPU Attestation is Successful" on both: chain, nonce, report signature, VBIOS and driver RIMs, "runtime measurements are matching with the golden measurements" | Measurement block 10, covered by neither RIM: the verifier passes without it; this plugin refuses it by default (`uncovered_blocks = "refuse"`) unless reported or covered by an owner supplement (DESIGN §4). The verifier also checks certificate revocation (OCSP); so does this plugin since v0.3.0 where `gpu_ocsp` is set (DESIGN §14.2; live on rows 5 and 6, where NVIDIA's verifier was not run). |
 | G4 VM 1 GPU evidence (VBIOS 98.02.c4.00.02, 595.91.07), on the live GPU | `nv-local-gpu-verifier` 2.7.3 | Driver RIM verified; "GPU Attestation failed": it could not use the VBIOS RIM, whose min-SVN record has no hash | Same RIM, same day: this plugin's converter failed on it too. v0.2.0 reads the record and refuses the card for it (row 4). Not run on G4 VM 2. |
 | TDX quotes of VM A boot 1, VM A boot 2 and VM B boot 1 (recorder quotes of the same boots as the fixtures) | Phala's `dcap-qvl` 0.7.1, a Rust implementation of Intel's quote verification sharing no code with go-tdx-guest; collateral from Phala's PCCS mirror | `UpToDate`, "Quote verified" for all three | None: MRTD, RTMR0-3, MROWNER, MRSEAM and report_data equal this plugin's verifier output. |
-| SEV-SNP report `snp/` (2026-11-08) | `snpguest` 0.11.0, with the VCEK/ASK/ARK fetched from AMD's KDS that day | chain, signature, TCB and CRL verified | `snpguest` checks AMD's CRL; so does this plugin since v0.3.0 where `amd_crl` is set (DESIGN §14.1; tested, not run live). go-sev-guest v0.15.0 itself cannot verify Siena reports; this plugin works around it (DESIGN §5, `TestUpstreamGoSevGuestRejectsSiena`). |
+| SEV-SNP report `snp/` (2026-11-08) | `snpguest` 0.11.0, with the VCEK/ASK/ARK fetched from AMD's KDS that day | chain, signature, TCB and CRL verified | `snpguest` checks AMD's CRL; so does this plugin since v0.3.0 where `amd_crl` is set (DESIGN §14.1; live on row 6, where `snpguest` was not run). go-sev-guest v0.15.0 itself cannot verify Siena reports; this plugin works around it (DESIGN §5, `TestUpstreamGoSevGuestRejectsSiena`). |
 | Measured-boot launch measurement (row 1, run 2) | `sev-snp-measure` 0.0.13 over OVMF, kernel, initrd, command line, 24 vCPUs | prediction equals the live measurement in all three access modes | None. |
 | Min-SVN semantics | NVIDIA's attestation SDK (github.com/NVIDIA/attestation-sdk, commit 14ac893 of 2026-12-01) | **From code reading only**: the SDK was not run on any capture. Its rules are reimplemented in Go (DESIGN §13). | Stricter than the SDK where the SDK is lenient (DESIGN §13). |
 | Server Edition reference values (row 1) | NVIDIA's RIM service, opt-in test `NVGPU_FETCH_RIMS=1` (2026-11-30) | VBIOS 19/19 and driver 22/22 blocks match; the offline synthetic values agree with NVIDIA's on every VBIOS block | None. |
@@ -273,6 +374,7 @@ In total 100 probe attestations admitted (80 of them timed), 27 refused by the s
 | Component | Version |
 |---|---|
 | SPIRE server and agent (every live run) | 1.16.0; row 5 also 1.17.0 (server and agents, one phase) |
+| The attestor binaries of row 6 | the published v0.3.0 release (`linux_amd64`), built by the release workflow |
 | `github.com/spiffe/spire-plugin-sdk` | v1.16.0 |
 | Go | `go 1.27.3`, `toolchain go1.27.5` in `go.mod`; CI and `make build-linux` in `golang:1.27.5` (the binaries of row 5). At the time of rows 1 to 4 both used `golang:1.27.4`; the first lab run (2026-11-30, row 1 run 1) used binaries built with go1.27.3 |
 | `github.com/google/go-sev-guest` | v0.15.0, with the Siena/Bergamo workaround (DESIGN §5; upstream issues #184, #192) |
@@ -285,8 +387,10 @@ NVIDIA drivers and firmware seen per GPU, with the opaque-data layout each repor
 
 | GPU | VBIOS | Driver | Layout | Where | NVIDIA's RIMs |
 |---|---|---|---|---|---|
-| RTX PRO 6000 Blackwell Server Edition (lab) | 98.02.8d.00.01 | 615.71.09 | legacy, version 1 | row 1 | VBIOS 19/19, driver 22/22 |
-| RTX PRO 6000 Blackwell Max-Q Workstation Edition (lab) | 98.02.6a.00.03 | 615.71.09 | legacy, version 1 | rows 1, 2 | no VBIOS RIM (owner values); driver RIM published |
+| RTX PRO 6000 Blackwell Server Edition (lab) | 98.02.8d.00.01 | 615.71.09 | legacy, version 1 | rows 1, 6 | VBIOS 19/19, driver 22/22 |
+| the same card | 98.02.8d.00.01 | 620.70.10 | NVDAOD 2.0 (field 37 = SVN 3) | row 6 | full coverage with NVIDIA's VBIOS RIM and its driver RIM for 620.70.10 |
+| RTX PRO 6000 Blackwell Max-Q Workstation Edition (lab) | 98.02.6a.00.03 | 615.71.09 | legacy, version 1 | rows 1, 2, 6 | no VBIOS RIM (owner values); driver RIM published |
+| the same card | 98.02.6a.00.03 | 620.70.10 | NVDAOD 2.0 (field 37 = SVN 2) | row 6 | no VBIOS RIM (owner values, block 44 enrolled again); driver RIM published |
 | H100 SXM5 80GB, card 1 | 96.00.db.00.02 | 580.178.04; 595.91.07 (first run, no fixture) | legacy, version 1 | row 3 | VBIOS 11/11, driver 22/22; block 10 uncovered |
 | H100 SXM5 80GB, card 2 | 96.00.db.00.02 | 595.91.07 | legacy, version 1 | row 3 | VBIOS 11/11, driver 22/22; block 10 uncovered |
 | H100 SXM5 80GB, card 3 | 96.00.db.00.02 | 595.112.07 | NVDAOD 2.0 (field 37 = SVN 4) | row 5 | VBIOS 11/11, driver 22/22 (no min-SVN record); block 10 uncovered |
@@ -301,7 +405,7 @@ NVIDIA drivers and firmware seen per GPU, with the opaque-data layout each repor
   machine types too, so the GPU is not what rules it out; Google states no reason. One smaller provider, Verda,
   documents self-serve SEV-SNP and TDX confidential VMs with RTX PRO 6000 and B200 GPUs (read from its documentation
   on 2026-12-02; the VMPL its SEV-SNP guests run at is not stated, and nothing was run there). The SNP + Blackwell path
-  has run on the lab's bare metal only (row 1).
+  has run on the lab's bare metal only (rows 1 and 6).
 - **`nvidia_gpu_snp` on CPUs other than the EPYC 8124P.** `amd_product` accepts Milan, Genoa, Bergamo and Turin, but no
   report from them has been through the plugin. A Google N2D (Milan) SEV-SNP guest booted on 2026-12-02 returned a
   report at VMPL 0 (the shape this plugin requests), but N2D has no GPU and the plugin was not run there.
@@ -313,25 +417,21 @@ NVIDIA drivers and firmware seen per GPU, with the opaque-data layout each repor
 - **AWS.** AWS offers SEV-SNP on Milan instance types only (m6a, c6a, r6a), none with a GPU: no confidential GPU to test.
 - **TDX with a Blackwell GPU, and TDX outside Google Cloud.** No such machine was available. TDX has been seen on one
   cloud, one platform family (FMSPC 00806f050000), Google's TDVF and Ubuntu's boot chain (DESIGN §12).
-- **Multi-GPU in the cloud.** Every cloud run had one GPU. Two GPUs in one guest ran only in the lab (row 1), and NVIDIA's
+- **Multi-GPU in the cloud.** Every cloud run had one GPU. Two GPUs in one guest ran only in the lab (rows 1 and 6), and NVIDIA's
   multi-GPU and protected-PCIe CC modes were not tested.
 - **Confidential Containers / Kata pods.** Not run: every agent ran directly in a VM.
 - **Which driver first emits NVDAOD.** Legacy reports were seen with 580.178.04, 595.91.07 and 615.71.09, NVDAOD 2.0
-  with 595.112.07 (H100, row 5) and 620.70.10 (Blackwell, row 4); no driver in between (for example 615.71.10, which
-  has a Blackwell driver RIM) was tried, and no card was seen under both layouts except the second G4 card. The
-  first G4 card was not seen with 620.70.10: Spot gives whatever card it gives.
-- **The AMD CRL check (`amd_crl`) live.** The lab's SEV-SNP host was not available for this release. The check is
-  tested on AMD's real lists, on the lab's recorded reports and on go-sev-guest's recorded Milan attestation
-  (DESIGN §14.1); no live `nvidia_gpu_snp` server has run with it.
-- **`gpu_ocsp` on `nvidia_gpu_snp`, on Blackwell and with two GPUs, live.** Row 5 is one H100 under
-  `nvidia_gpu_tdx` and `nvidia_gpu`. For the SNP attestor, the Blackwell cards and the two-GPU guest, NVIDIA's
-  responses were fetched after the attestations were recorded and are replayed by the tests (`ocsp/`).
+  with 595.112.07 (H100, row 5) and 620.70.10 (Blackwell, rows 4 and 6); no driver in between (for example
+  615.71.10, which has a Blackwell driver RIM) was tried. Three cards were seen under both layouts: the second G4
+  card and the two lab boards. The first G4 card was not seen with 620.70.10: Spot gives whatever card it gives.
+- **`amd_crl` on a CPU other than the EPYC 8124P, live.** Row 6 ran AMD's Genoa list with the Siena chain. The path
+  for Milan, Genoa and Turin is tested with go-sev-guest's recorded Milan attestation (DESIGN §14.1).
 - **A certificate that NVIDIA or AMD revoked, live.** NVIDIA's responder stated `good` for every certificate asked
   about; AMD's Genoa list names one earlier ASK, which the tests use. Revoked, unknown and expired OCSP answers come
   from the synthetic PKI of the tests.
-- **The responder as a dependency over time.** One VM sent NVIDIA's responder about 270 requests in 17 minutes and
-  every one was answered; rate limits, outages and the behaviour of a fleet behind one address were not
-  explored.
+- **The responder as a dependency over time.** One VM sent NVIDIA's responder about 270 requests in 17 minutes
+  (row 5) and the lab guests more than 1,500 in 45 minutes (row 6), and every one was answered; rate limits, outages
+  and the behaviour of a fleet behind one address were not explored.
 - **GPUs with CC off.** On 2026-12-02 three GPUs rented on Vast.ai (H100 SXM, RTX PRO 6000 Blackwell Server Edition,
   GeForce RTX 5090) in containers on bare-metal hosts had CC off, and NVML's attestation calls failed (NVML error 999)
   on all three, so no attestor, `nvidia_gpu` included, has evidence to check there. In the lab, CC off also gave no
@@ -342,10 +442,9 @@ NVIDIA drivers and firmware seen per GPU, with the opaque-data layout each repor
 ## Planned for the next release
 
 Subject to access to the hardware:
-- **The release binaries live** on rows 1 and 4, so the matrix names the tagged build and not only pre-release
-  code (row 5 ran the v0.3.0 code on the platform of row 3).
-- **The revocation checks on the lab's SEV-SNP host** (row 1): `amd_crl` in a live `nvidia_gpu_snp` server, and
-  `gpu_ocsp` with the Blackwell boards, alone and both in one guest.
+- **The release binaries live** on the platforms of rows 3 and 4, so the matrix names the tagged build for every
+  attestor (row 6 ran the published v0.3.0 binaries of `nvidia_gpu_snp`; row 5 ran the v0.3.0 code of the other
+  two).
 - **SEV-SNP with RTX PRO 6000 in a public cloud**, as the gate for the next item: the report must come from VMPL 0 and
   the AMD certificate chain of the host's CPU (Turin) must verify.
 - **SEV-SNP and TDX with B200, two GPUs per VM**, including which multi-GPU CC mode the platform runs.
@@ -354,8 +453,7 @@ Subject to access to the hardware:
 - **The agent in a Confidential Containers pod VM.**
 - **SEV-SNP behind a paravisor** (Azure's confidential H100 VMs): `nvidia_gpu` as is, and the refusal by
   `nvidia_gpu_snp`; accepting a paravisor-delivered report would be a design change, decided separately.
-- **The lab boards under driver 620.70.10**, and a driver between 615.71.09 and 620.70.10 to narrow which first emits
-  NVDAOD.
+- **A driver between 615.71.09 and 620.70.10** on the lab boards, to narrow which first emits NVDAOD.
 
 ## How to reproduce
 
@@ -376,15 +474,17 @@ differs. Where to look, per row:
 | 3 | `pkg/tdx` `TestReal*`; `internal/tdxserver` and `internal/gpuserver` `TestGCP*`; `pkg/nvgpu` `TestH100*`, `TestHopperChip` |
 | 4 | `pkg/nvgpu` `TestG4*`; `pkg/gpuattest` `TestG4*`; `internal/gpuserver` `TestG4MinSVN` |
 | 5 | `internal/tdxserver` and `internal/gpuserver` `TestV030*`; `cmd/nvgpu-ocsp` `TestVerify_LiveStapledEvidence`; `pkg/nvgpu` `TestH100DriverDecidesTheOpaqueLayout`, `TestH100NVDAODRefusals`; `pkg/nvocsp` `TestReal_*` |
+| 6 | `internal/server` `TestLiveV030*` |
 
 What a replay does not reproduce:
 - *NVIDIA's reference values.* No NVIDIA RIM content is in this repository; the offline tests use synthetic vendor
   values built from the captures (`internal/testrefs`), so a selector that depends on them, such as `gpu:coverage` on
   the H100 recordings of row 3, differs from the live one, and the tests say so. The recordings of row 5 replay
-  with synthetic values that leave the same block uncovered as NVIDIA's did, so every selector and the refusal text
-  equal the live server's. `NVGPU_FETCH_RIMS=1 go test -run NVIDIA ./pkg/refvals` runs the vendor path against
+  with synthetic values that leave the same block uncovered as NVIDIA's did, and those of row 6 with one synthetic
+  stand-in per reference-value file the live server loaded, so every selector and the refusal text equal the live
+  server's. `NVGPU_FETCH_RIMS=1 go test -run NVIDIA ./pkg/refvals` runs the vendor path against
   NVIDIA's RIM service.
-- *The network.* The replay of row 5 verifies NVIDIA's recorded responses; it does not ask the responder. `nvgpu-ocsp
+- *The network.* The replay of rows 5 and 6 verifies NVIDIA's recorded responses; it does not ask the responder. `nvgpu-ocsp
   check` on a capture does (OPERATIONS).
 - *Time.* The challenge and the clock are hooked to the recording; TDX quotes are checked against the committed Intel
   collateral at their recording time, so they pass in any year.

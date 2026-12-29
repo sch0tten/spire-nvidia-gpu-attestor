@@ -4,6 +4,31 @@ All notable changes to this project are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/)
 (pre-1.0: a minor version may change behaviour, and says how below).
 
+## [Unreleased]
+
+### Validation
+
+- **The published v0.3.0 binaries ran live on SEV-SNP with the two RTX PRO 6000 Blackwell boards** (2026-12-29,
+  docs/VALIDATION.md row 6): `nvidia_gpu_snp` with `amd_crl` in every server and the three `gpu_ocsp` modes, each
+  board alone and both in one guest, in the measured-boot guest and under driver 620.70.10. 246 probe attestations,
+  80 refusals, 18 real spire-agent attestations, workload identities through `gpu:ocsp:good`. This closes the "not
+  run live" items of v0.3.0. Stapling raised the median attestation from 94 to 467 ms for one board and from 142 to
+  657 ms for two.
+- Under driver 620.70.10 both boards report the NVDAOD 2.0 opaque-data layout. On the Max-Q, block 44, which the
+  owner's enrolment covers, changes with the driver: an owner enrolment is made again after a driver change
+  (OPERATIONS).
+
+### Added
+
+- Fixtures `e2e-snp-v030/` (13 recordings of that run, four of them refusals), `gpu/se-drv620-c01` and
+  `gpu/maxq-drv620-c01`; `internal/server` `TestLiveV030*` replays them through the production plugin to the live
+  server's agent IDs, selectors and refusal reasons.
+
+### Changed
+
+- Documentation: VALIDATION (a "Validated on" list, row 6, the driver table), DESIGN §14, OPERATIONS (enrolment
+  after a driver change; the mode of the file `snp-crl fetch` writes), README ("Validated on").
+
 ## [0.3.0] - 2026-12-28
 
 Revocation checks, and the fixes of a security audit of v0.2.0. Both checks are off by default: an upgrade changes no
